@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { MissPunchRow } from "./types";
+import SegmentedFilter from "./SegmentedFilter";
 
 function formatTo12Hour(timeStr: string): string {
   if (!timeStr) return "\u2014";
@@ -13,7 +14,7 @@ function formatTo12Hour(timeStr: string): string {
   return `${h12}:${minutesStr} ${ampm}`;
 }
 
-export default function RequestsTab() {
+export default function RequestsTab({ onReviewed }: { onReviewed?: () => void }) {
   const [requests, setRequests] = useState<MissPunchRow[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -40,12 +41,21 @@ export default function RequestsTab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, action }),
       });
-      if (res.ok) fetchRequests();
+      if (res.ok) { fetchRequests(); onReviewed?.(); }
     } catch { /* ignore */ }
     setReviewingId(null);
   }
 
-  const pending = requests.filter((r) => r.status === "pending").length;
+  const countOf = (status: string) => requests.filter((r) => r.status === status).length;
+  const pending = countOf("pending");
+  const visible = requests
+    .filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      const q = search.trim().toLowerCase();
+      return !q || `${r.employeeName} ${r.employeeId}`.toLowerCase().includes(q);
+    })
+    // Waiting for a decision first; the rest stay newest first
+    .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
 
   return (
     <section className="table-card">
@@ -55,6 +65,17 @@ export default function RequestsTab() {
           <p>{requests.length} total</p>
         </div>
         <div className="attendance-filters">
+          <SegmentedFilter
+            label="Filter by status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "all", label: "All", count: requests.length },
+              { value: "pending", label: "Pending", count: pending },
+              { value: "approved", label: "Approved", count: countOf("approved") },
+              { value: "rejected", label: "Rejected", count: countOf("rejected") },
+            ]}
+          />
           <input
             type="search"
             value={search}
@@ -62,24 +83,13 @@ export default function RequestsTab() {
             placeholder="Search employee or ID"
             aria-label="Search requests"
           />
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
-            <option value="all">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
         </div>
       </div>
       <div className="table-wrap">
         <table>
           <thead><tr><th>Employee</th><th>Date</th><th>Type</th><th>Time</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {requests.filter((r) => {
-              if (statusFilter !== "all" && r.status !== statusFilter) return false;
-              if (!search.trim()) return true;
-              const q = search.trim().toLowerCase();
-              return `${r.employeeName} ${r.employeeId}`.toLowerCase().includes(q);
-            }).map((r) => (
+            {visible.map((r) => (
               <tr key={r.id}>
                 <td><b>{r.employeeName}</b><br /><small>{r.employeeId}</small></td>
                 <td>{new Date(r.date).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}</td>
@@ -97,7 +107,7 @@ export default function RequestsTab() {
                 </td>
               </tr>
             ))}
-            {requests.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>No miss punch requests.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>{requests.length === 0 ? "No miss punch requests." : "No requests match these filters."}</td></tr>}
           </tbody>
         </table>
       </div>

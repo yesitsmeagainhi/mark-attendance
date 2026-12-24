@@ -304,8 +304,8 @@ export default function ReportsTab() {
           <div style={{ display: "flex", gap: 6, marginLeft: "auto" }}>
             {/* <button className="export" onClick={handleRawExcelExport} disabled={generating}>{generating ? "..." : "Excel 1"}</button>
             <button className="export" onClick={handleFlatExcelExport} disabled={generating}>{generating ? "..." : "Excel 2"}</button> */}
-            <button className="export" onClick={handleAllExcelExport} disabled={generating}>{generating ? "..." : "Excel"}</button>
-            <button className="export" onClick={handleAllPdfExport} disabled={generating}>{generating ? "..." : "PDF"}</button>
+            <button className="export" onClick={handleAllExcelExport} disabled={generating}>{generating ? "..." : "Export Excel"}</button>
+            <button className="export" onClick={handleAllPdfExport} disabled={generating}>{generating ? "..." : "Export PDF"}</button>
             {rows.some((r) => r.isFlexible) && (
               <button className="export" onClick={handleFlexExcelExport} disabled={generating}>{generating ? "..." : "Flexible Employee Excel"}</button>
             )}

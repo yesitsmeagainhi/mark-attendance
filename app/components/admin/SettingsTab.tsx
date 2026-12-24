@@ -3,9 +3,22 @@
 import { useEffect, useState } from "react";
 import type { BranchRow, DepartmentRow } from "./types";
 import BackupSection from "./BackupSection";
+import SegmentedFilter from "./SegmentedFilter";
 import CompanyDetailsSection from "./CompanyDetailsSection";
 
-export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
+const SECTIONS = [
+  { value: "company", label: "Company profile" },
+  { value: "branches", label: "Branches" },
+  { value: "departments", label: "Departments" },
+  { value: "backups", label: "Backups" },
+  { value: "admins", label: "Admin users" },
+] as const;
+
+export default function SettingsTab({ onSignOut, onCompanySaved }: {
+  onSignOut: () => void;
+  onCompanySaved?: (company: { name: string; address: string }) => void;
+}) {
+  const [section, setSection] = useState<(typeof SECTIONS)[number]["value"]>("company");
   const [branchList, setBranchList] = useState<BranchRow[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ name: "", latitude: "", longitude: "", radius: "200" });
@@ -120,8 +133,11 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
 
   return (
     <>
-      <CompanyDetailsSection />
+      <SegmentedFilter label="Settings section" options={[...SECTIONS]} value={section} onChange={setSection} />
 
+      {section === "company" && <CompanyDetailsSection onSaved={onCompanySaved} />}
+
+      {section === "branches" && (
       <section className="table-card">
         <div className="table-tools">
           <div><h2>Branch locations</h2><p>{branchList.length} total</p></div>
@@ -164,6 +180,7 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
           </table>
         </div>
       </section>
+      )}
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
@@ -203,7 +220,8 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
       )}
 
       {/* Departments section */}
-      <section className="table-card" style={{ marginTop: 24 }}>
+      {section === "departments" && (
+      <section className="table-card">
         <div className="table-tools">
           <div><h2>Departments</h2><p>{deptList.length} total</p></div>
           <div className="filters">
@@ -222,25 +240,18 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
                   <td>
                     <div className="review-actions">
                       <button className="btn-approve" style={{ fontSize: 14 }} onClick={() => { setEditingDept(d); setDeptForm({ name: d.name }); setShowDeptModal(true); setDeptError(""); setDeptSuccess(""); }}>Edit</button>
-                      <button className={d.active ? "btn-reject" : "btn-approve"} style={{ fontSize: 14 }} onClick={async () => {
-                        <button className={d.active ? "btn-reject" : "btn-approve"} style={{ fontSize: 14 }} onClick={async () => {
-                          await fetch("/api/departments", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id, active: !d.active }) });
-                          fetchDepartments();
-                        }}>{d.active ? "Deactivate" : "Activate"}</button>
-                        {
-                          !d.active && (
-                            <button className="btn-reject" style={{ fontSize: 14 }} onClick={async () => {
-                              if (!confirm("Permanently delete this department?")) return;
-                              const res = await fetch("/api/departments", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id }) });
-                              if (res.ok) fetchDepartments();
-                              else { const d = await res.json(); alert(d.error || "Could not delete."); }
-                            }}>Delete</button>
-                          )
-                        }
-
+                      <button className={d.active ? "btn-reject" : "btn-approve"} onClick={async () => {
                         await fetch("/api/departments", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id, active: !d.active }) });
                         fetchDepartments();
                       }}>{d.active ? "Deactivate" : "Activate"}</button>
+                      {!d.active && (
+                        <button className="btn-reject" onClick={async () => {
+                          if (!confirm("Permanently delete this department?")) return;
+                          const res = await fetch("/api/departments", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id }) });
+                          if (res.ok) fetchDepartments();
+                          else { const err = await res.json(); alert(err.error || "Could not delete."); }
+                        }}>Delete</button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -250,6 +261,7 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
           </table>
         </div>
       </section>
+      )}
 
       {showDeptModal && (
         <div className="modal-overlay" onClick={() => setShowDeptModal(false)}>
@@ -297,11 +309,11 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
         </div>
       )}
 
-
-      <BackupSection />
+      {section === "backups" && <BackupSection />}
 
       {/* Admin Users section */}
-      <section className="table-card" style={{ marginTop: 24 }}>
+      {section === "admins" && (
+      <section className="table-card">
         <div className="table-tools">
           <div><h2>Admin Users</h2><p>{adminList.length} total</p></div>
         </div>
@@ -322,10 +334,9 @@ export default function SettingsTab({ onSignOut }: { onSignOut: () => void }) {
           </table>
         </div>
       </section>
+      )}
 
-      <section className="table-card" style={{ marginTop: 24, textAlign: "center", padding: 24 }}>
-        <button className="signout" onClick={onSignOut} style={{ width: "100%" }}>Sign out</button>
-      </section>
+      <button type="button" className="secondary ap-settings-signout" onClick={onSignOut}>Sign out</button>
     </>
   );
 }

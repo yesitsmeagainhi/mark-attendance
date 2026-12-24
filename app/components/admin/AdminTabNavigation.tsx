@@ -1,87 +1,89 @@
 "use client";
 
 import { useState } from "react";
+import Icon from "./icons";
+import { ADMIN_TAB_GROUPS, ADMIN_TABS, PHONE_TAB_IDS, type AdminTab } from "./admin-tabs";
 
-const barTabs = [
-  { id: "dashboard", label: "Home", icon: "\u{1F3E0}" },
-  { id: "staff", label: "Staff", icon: "\u{1F465}" },
-  { id: "requests", label: "Miss Punch Requests", icon: "\u{1F4E9}" },
-  { id: "reports", label: "Reports", icon: "\u{1F4CA}" },
-];
-
-const moreTabs = [
-  { id: "leaves", label: "Leaves", icon: "\u{1F334}" },
-  { id: "holidays", label: "Holidays", icon: "\u{1F389}" },
-  // { id: "payroll", label: "Payroll", icon: "\u{1F4B0}" },
-  { id: "history", label: "History", icon: "\u{1F4CB}" },
-  { id: "rules", label: "Rules", icon: "\u{1F4D0}" },
-  { id: "settings", label: "Settings", icon: "\u{2699}" },
-];
-
-const allTabs = [...barTabs, ...moreTabs];
-
-export default function AdminTabNavigation({
-  activeTab,
-  onTabChange,
-}: {
+type NavProps = {
   activeTab: string;
   onTabChange: (tab: string) => void;
-}) {
+  /** Items waiting for a decision, by tab id */
+  counts: Record<string, number>;
+};
+
+function Count({ value }: { value?: number }) {
+  if (!value) return null;
+  return <span className="ap-count" aria-label={`${value} pending`}>{value > 99 ? "99+" : value}</span>;
+}
+
+/** Desktop: grouped menu in the left sidebar. */
+export function AdminSidebarNav({ activeTab, onTabChange, counts }: NavProps) {
+  return (
+    <nav className="ap-nav" aria-label="Admin menu">
+      {ADMIN_TAB_GROUPS.map((group) => (
+        <div key={group.title} className="ap-nav-group">
+          <span className="ap-nav-title">{group.title}</span>
+          {group.tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={activeTab === tab.id ? "active" : ""}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              onClick={() => onTabChange(tab.id)}
+            >
+              <Icon name={tab.icon} />
+              <span>{tab.menu || tab.label}</span>
+              <Count value={counts[tab.id]} />
+            </button>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/** Phone: four main tabs plus "More", fixed to the bottom of the screen. */
+export function AdminPhoneNav({ activeTab, onTabChange, counts, onSignOut }: NavProps & { onSignOut: () => void }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const isMoreActive = moreTabs.some((t) => t.id === activeTab);
+  const barTabs = PHONE_TAB_IDS.map((id) => ADMIN_TABS.find((t) => t.id === id)).filter((t): t is AdminTab => !!t);
+  const moreTabs = ADMIN_TABS.filter((t) => !PHONE_TAB_IDS.includes(t.id));
+  const moreCount = moreTabs.reduce((sum, t) => sum + (counts[t.id] || 0), 0);
+
+  function open(id: string) {
+    setMoreOpen(false);
+    onTabChange(id);
+  }
 
   return (
     <>
-      {/* Desktop: full horizontal tab bar */}
-      <nav className="tab-nav tab-nav-desktop">
-        {allTabs.map((tab) => (
-          <button
-            key={tab.id}
-            className={activeTab === tab.id ? "active" : ""}
-            onClick={() => onTabChange(tab.id)}
-          >
-            <span className="tab-icon">{tab.icon}</span>
-            <span className="tab-label">{tab.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      {/* Mobile: 4 tabs + More button */}
-      <nav className="tab-nav tab-nav-mobile">
+      <nav className="ap-phone-nav" aria-label="Admin menu">
         {barTabs.map((tab) => (
-          <button
-            key={tab.id}
-            className={activeTab === tab.id ? "active" : ""}
-            onClick={() => { onTabChange(tab.id); setMoreOpen(false); }}
-          >
-            <span className="tab-icon">{tab.icon}</span>
-            <span className="tab-label">{tab.label}</span>
+          <button key={tab.id} type="button" className={activeTab === tab.id ? "active" : ""} aria-current={activeTab === tab.id ? "page" : undefined} onClick={() => open(tab.id)}>
+            <Icon name={tab.icon} size={22} />
+            <span>{tab.short || tab.label}</span>
+            <Count value={counts[tab.id]} />
           </button>
         ))}
-        <button
-          className={isMoreActive ? "active" : ""}
-          onClick={() => setMoreOpen((v) => !v)}
-        >
-          <span className="tab-icon">{"\u2026"}</span>
-          <span className="tab-label">More</span>
+        <button type="button" className={moreTabs.some((t) => t.id === activeTab) ? "active" : ""} aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
+          <Icon name="more" size={22} />
+          <span>More</span>
+          <Count value={moreCount} />
         </button>
       </nav>
 
-      {/* Slide-up panel */}
       {moreOpen && (
         <>
-          <div className="more-overlay" onClick={() => setMoreOpen(false)} />
-          <div className="more-panel">
+          <div className="ap-sheet-overlay" onClick={() => setMoreOpen(false)} />
+          <div className="ap-sheet">
             {moreTabs.map((tab) => (
-              <button
-                key={tab.id}
-                className={activeTab === tab.id ? "active" : ""}
-                onClick={() => { onTabChange(tab.id); setMoreOpen(false); }}
-              >
-                <span className="more-icon">{tab.icon}</span>
+              <button key={tab.id} type="button" className={activeTab === tab.id ? "active" : ""} onClick={() => open(tab.id)}>
+                <Icon name={tab.icon} />
                 <span>{tab.label}</span>
+                <Count value={counts[tab.id]} />
               </button>
             ))}
+            <a href="/employee"><Icon name="punch" /><span>My Attendance</span></a>
+            <button type="button" onClick={onSignOut}><Icon name="signout" /><span>Sign out</span></button>
           </div>
         </>
       )}

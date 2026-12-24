@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { LeaveRow } from "./types";
+import SegmentedFilter from "./SegmentedFilter";
 
 const leaveTypeLabels: Record<string, string> = {
   sick: "Sick Leave",
@@ -9,7 +10,7 @@ const leaveTypeLabels: Record<string, string> = {
   earned: "Earned Leave",
 };
 
-export default function LeavesTab() {
+export default function LeavesTab({ onReviewed }: { onReviewed?: () => void }) {
   const [requests, setRequests] = useState<LeaveRow[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -37,12 +38,21 @@ export default function LeavesTab() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, action }),
       });
-      if (res.ok) fetchRequests();
+      if (res.ok) { fetchRequests(); onReviewed?.(); }
     } catch { /* ignore */ }
     setReviewingId(null);
   }
 
-  const pending = requests.filter((r) => r.status === "pending").length;
+  const countOf = (status: string) => requests.filter((r) => r.status === status).length;
+  const pending = countOf("pending");
+  const visible = requests
+    .filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      const q = search.trim().toLowerCase();
+      return !q || `${r.employeeName} ${r.employeeId}`.toLowerCase().includes(q);
+    })
+    // Waiting for a decision first; the rest stay newest first
+    .sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending"));
 
   return (
     <section className="table-card">
@@ -52,32 +62,31 @@ export default function LeavesTab() {
           <p>{requests.length} total</p>
         </div>
         <div className="attendance-filters">
+          <SegmentedFilter
+            label="Filter by status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "all", label: "All", count: requests.length },
+              { value: "pending", label: "Pending", count: pending },
+              { value: "approved", label: "Approved", count: countOf("approved") },
+              { value: "rejected", label: "Rejected", count: countOf("rejected") },
+            ]}
+          />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search employee or ID"
             aria-label="Search leave requests"
-            style={{ width: 200, marginRight: 8, padding: 4, borderRadius: 4, border: "1px solid #ccc" }}
           />
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
-            <option value="all">All statuses</option>
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
         </div>
       </div>
       <div className="table-wrap">
         <table>
           <thead><tr><th>Employee</th><th>Type</th><th>From</th><th>To</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
-            {requests.filter((r) => {
-              if (statusFilter !== "all" && r.status !== statusFilter) return false;
-              if (!search.trim()) return true;
-              const q = search.trim().toLowerCase();
-              return `${r.employeeName} ${r.employeeId}`.toLowerCase().includes(q);
-            }).map((r) => (
+            {visible.map((r) => (
               <tr key={r.id}>
                 <td><b>{r.employeeName}</b><br /><small>{r.employeeId}</small></td>
                 <td>{leaveTypeLabels[r.leaveType] || r.leaveType}</td>
@@ -100,7 +109,7 @@ export default function LeavesTab() {
                 </td>
               </tr>
             ))}
-            {requests.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>No leave requests.</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>{requests.length === 0 ? "No leave requests." : "No requests match these filters."}</td></tr>}
           </tbody>
         </table>
       </div>

@@ -13,18 +13,9 @@ import HistoryTab from "./components/employee/HistoryTab";
 import TimesheetTab from "./components/employee/TimesheetTab";
 import PayslipTab from "./components/employee/PayslipTab";
 import ProfileTab from "./components/employee/ProfileTab";
-import AdminTabNavigation from "./components/admin/AdminTabNavigation";
-import DashboardTab from "./components/admin/DashboardTab";
-import StaffTab from "./components/admin/StaffTab";
-import RequestsTab from "./components/admin/RequestsTab";
-import LeavesTab from "./components/admin/LeavesTab";
-import ReportsTab from "./components/admin/ReportsTab";
-import PayrollTab from "./components/admin/PayrollTab";
-import AdminHistoryTab from "./components/admin/HistoryTab";
-import SettingsTab from "./components/admin/SettingsTab";
-import HolidaysTab from "./components/admin/HolidaysTab";
+import AdminShell from "./components/admin/AdminShell";
+import { useAdminTab } from "./hooks/useAdminTab";
 import ForgotPunchInDialog, { looksLikeForgottenPunchIn } from "./components/employee/ForgotPunchInDialog";
-import RulesTab from "./components/admin/RulesTab";
 
 /* ── Action config for notification icon/color (mirrors HistoryTab) ── */
 const NOTIF_CONFIG: Record<string, { icon: string; color: string }> = {
@@ -85,7 +76,7 @@ function Brand() {
 export default function DashboardClient({ view, employeeId, displayName, role }: { view: "employee" | "admin"; employeeId: string; displayName: string; role: "employee" | "admin" }) {
   const [activeTab, setActiveTabRaw] = useState("home");
   const [missPunchPrefill, setMissPunchPrefill] = useState<MissPunchPrefill | null>(null);
-  const [adminTab, setAdminTab] = useState("dashboard");
+  const [adminTab, setAdminTab] = useAdminTab();
   const camera = useAttendanceCamera({ enabled: view === "employee" });
   const [forgotInPrompt, setForgotInPrompt] = useState(false);
 
@@ -224,28 +215,51 @@ export default function DashboardClient({ view, employeeId, displayName, role }:
     window.location.href = "/";
   }
 
+  if (view === "admin") {
+    return (
+      <AdminShell
+        displayName={displayName}
+        activeTab={adminTab}
+        onTabChange={setAdminTab}
+        unreadCount={unreadCount}
+        onOpenNotifications={() => { setAdminTab("history"); setUnreadCount(0); }}
+        onSignOut={handleSignOut}
+      >
+        {toasts.length > 0 && (
+          <div className="toast-container">
+            {toasts.map(t => (
+              <div
+                key={t.id}
+                className="toast-item toast-clickable"
+                style={{ borderLeftColor: t.color }}
+                onClick={() => {
+                  setAdminTab(ACTION_TAB[t.actionType] || "history");
+                  setToasts(prev => prev.filter(x => x.id !== t.id));
+                }}
+              >
+                <span className="toast-icon">{t.icon}</span>
+                <span className="toast-msg">{t.description}</span>
+                <span className="toast-time">{timeAgo(t.timestamp)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </AdminShell>
+    );
+  }
+
   return (
     <main>
       <header className="topbar">
         <Brand />
-        <nav><span className="portal-label">{view === "admin" ? "Admin" : "Employee"}</span></nav>
+        <nav><span className="portal-label">Employee</span></nav>
         <div className="user">
-          {view === "admin" && (
-            <button
-              className="notif-bell"
-              onClick={() => { setAdminTab("history"); setUnreadCount(0); }}
-              aria-label="Notifications"
-            >
-              {"\u{1F514}"}
-              {unreadCount > 0 && <span className="notif-badge">{unreadCount > 9 ? "9+" : unreadCount}</span>}
-            </button>
-          )}
           {role === "admin" && (
             <a
-              href={view === "admin" ? "/employee" : "/admin"}
+              href="/admin"
               className="switch-view-btn"
             >
-              {view === "admin" ? "My Attendance" : "Admin Panel"}
+              Admin Panel
             </a>
           )}
           <span className="avatar">{displayName.slice(0, 2).toUpperCase()}</span>
@@ -352,44 +366,6 @@ export default function DashboardClient({ view, employeeId, displayName, role }:
           withinGeoFence={camera.withinGeoFence}
           geoFenceInfo={camera.geoFenceInfo}
         />
-      )}
-
-      {view === "admin" && (
-        <div className="admin-layout">
-          <AdminTabNavigation activeTab={adminTab} onTabChange={setAdminTab} />
-
-          {adminTab === "dashboard" && <DashboardTab />}
-          {adminTab === "staff" && <StaffTab />}
-          {adminTab === "requests" && <RequestsTab />}
-          {adminTab === "leaves" && <LeavesTab />}
-          {adminTab === "holidays" && <HolidaysTab />}
-          {adminTab === "reports" && <ReportsTab />}
-          {/* {adminTab === "payroll" && <PayrollTab />} */}
-          {adminTab === "history" && <AdminHistoryTab onNavigate={setAdminTab} />}
-          {adminTab === "rules" && <RulesTab />}
-          {adminTab === "settings" && <SettingsTab onSignOut={handleSignOut} />}
-        </div>
-      )}
-
-      {/* ── Toast notifications (admin only) ── */}
-      {view === "admin" && toasts.length > 0 && (
-        <div className="toast-container">
-          {toasts.map(t => (
-            <div
-              key={t.id}
-              className="toast-item toast-clickable"
-              style={{ borderLeftColor: t.color }}
-              onClick={() => {
-                setAdminTab(ACTION_TAB[t.actionType] || "history");
-                setToasts(prev => prev.filter(x => x.id !== t.id));
-              }}
-            >
-              <span className="toast-icon">{t.icon}</span>
-              <span className="toast-msg">{t.description}</span>
-              <span className="toast-time">{timeAgo(t.timestamp)}</span>
-            </div>
-          ))}
-        </div>
       )}
 
       <footer><span>&copy; 2026 Attendly</span><span>Privacy &middot; Support &middot; System status <i>&#9679; Operational</i></span></footer>

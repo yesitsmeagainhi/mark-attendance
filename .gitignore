@@ -44,3 +44,29 @@ next-env.d.ts
 
 # Google OAuth client credentials (backups)
 client_secret*.json
+
+# ── Secrets and signing (anywhere in the repo) ──
+!.env.example
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+credentials.json
+service-account*.json
+*-service-account.json
+*token*.json
+# Claude Code local settings
+.claude/settings.local.json
+
+# ── Employee data: databases, backups, exports ──
+# (drizzle/*.sql migrations stay tracked)
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+/backups/
+*.bak
+*.tar.gz
+*.log

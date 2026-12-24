@@ -260,6 +260,7 @@ import type { DailyEmployee, DailyPunch, BranchRow, DepartmentRow } from "./type
 import AddEmployeeModal from "./AddEmployeeModal";
 import JournalsSection from "./JournalsSection";
 import OtpRequestsSection from "./OtpRequestsSection";
+import Icon from "./icons";
 
 type DailyResponse = {
   date: string;
@@ -290,7 +291,11 @@ async function getApiError(response: Response) {
   return payload?.error || payload?.message || "The attendance request failed.";
 }
 
-export default function DashboardTab() {
+export default function DashboardTab({ counts, onNavigate }: {
+  /** Requests waiting for a decision, by tab id */
+  counts: Record<string, number>;
+  onNavigate: (tab: string) => void;
+}) {
   const today = getIndiaDate();
   const [selectedDate, setSelectedDate] = useState(today);
   const [data, setData] = useState<DailyResponse | null>(null);
@@ -461,152 +466,158 @@ export default function DashboardTab() {
   }
 
   const summary = data?.summary || { total: 0, checkedIn: 0, absent: 0 };
-
-  // Detailed breakdown from employee statuses
   const allEmps = data?.employees || [];
-  const onTime = allEmps.filter((e) => e.status === "present").length;
-  const late = allEmps.filter((e) => e.status === "late").length;
-  const absent = allEmps.filter((e) => e.status === "absent").length;
-  const notMarked = allEmps.filter((e) => e.status === "not_marked").length;
-  const uh = allEmps.filter((e) => e.status === "unpaid_holiday").length;
-  const onLeave = allEmps.filter((e) => e.status === "on_leave").length;
-  const checkedIn = onTime + late;
+  const countOf = (status: string) => allEmps.filter((e) => e.status === status).length;
+  const checkedIn = countOf("present") + countOf("late");
   const attendancePct = summary.total > 0 ? Math.round((checkedIn / summary.total) * 100) : 0;
+  const isToday = selectedDate === today;
 
-  const visibleEmployees = (data?.employees || []).filter((employee) => {
+  // One tile per status: shows the count and filters the table below
+  const tiles = [
+    { label: "On time", filter: "present", tone: "green" },
+    { label: "Late", filter: "late", tone: "amber" },
+    { label: "Absent", filter: "absent", tone: "red" },
+    { label: "Not marked", filter: "not_marked", tone: "grey" },
+    { label: "On leave", filter: "on_leave", tone: "blue" },
+    { label: "Unpaid holiday", filter: "unpaid_holiday", tone: "amber" },
+    { label: "Paid holiday", filter: "paid_holiday", tone: "grey" },
+  ]
+    .map((t) => ({ ...t, value: countOf(t.filter) }))
+    // Leave and holidays only take up space on days that have them
+    .filter((t, i) => i < 4 || t.value > 0 || statusFilter === t.filter);
+
+  const visibleEmployees = allEmps.filter((employee) => {
     const matchesSearch = `${employee.name} ${employee.id}`.toLowerCase().includes(search.trim().toLowerCase());
     const matchesStatus = statusFilter === "all" || employee.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
+  function shiftDate(days: number) {
+    const d = new Date(`${selectedDate}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    const next = d.toISOString().slice(0, 10);
+    if (next <= today) setSelectedDate(next);
+  }
+
+  function renderPunch(label: string, punch: DailyEmployee["punchIn"], ongoing = false) {
+    if (!punch) return ongoing ? <span className="ap-ongoing">Ongoing</span> : <span className="ap-none">{"\u2014"}</span>;
+    const photo = isRealPhoto(punch.photoKey) ? `/api/attendance/photo?key=${encodeURIComponent(punch.photoKey)}` : null;
+    return (
+      <div className="ap-punch">
+        {photo && (
+          <button type="button" className="ap-photo" onClick={() => setViewPhoto(photo)} aria-label={`View ${label} photo`}>
+            <img src={photo} alt="" />
+          </button>
+        )}
+        <span>
+          <b>{formatTime(punch.time)}</b>
+          <small>
+            {punch.office}
+            {punch.latitude && punch.longitude && (
+              <>
+                {punch.office && " \u00B7 "}
+                <a href={`https://www.google.com/maps?q=${punch.latitude},${punch.longitude}`} target="_blank" rel="noopener noreferrer" title={`${punch.latitude}, ${punch.longitude}`}>Map</a>
+              </>
+            )}
+          </small>
+        </span>
+      </div>
+    );
+  }
+
+  // Adding staff opens as its own page in place of the dashboard
+  if (showAddModal) {
+    return (
+      <AddEmployeeModal
+        open
+        onClose={() => setShowAddModal(false)}
+        onCreated={fetchData}
+        branches={branches}
+        departments={departments}
+      />
+    );
+  }
+
   return (
     <>
-      {/* Date picker + action buttons */}
-      <div className="date-picker-row">
-        <input
-          type="date"
-          value={selectedDate}
-          max={today}
-          onChange={(e) => setSelectedDate(e.target.value)}
-        />
-        <div className="bulk-actions">
-          <button
-            className="btn-action btn-present"
-            style={{ padding: "10px 18px", fontSize: 15 }}
-            disabled={!!actionInProgress}
-            onClick={() => confirmMarkAll("present")}
-          >
-            Mark All Present
-          </button>
-          <button
-            className="btn-action btn-uh"
-            style={{ padding: "10px 18px", fontSize: 15 }}
-            disabled={!!actionInProgress}
-            onClick={() => confirmMarkAll("unpaid_holiday")}
-          >
-            Unpaid Holiday
-          </button>
-          <button
-            className="primary add-emp-btn"
-            onClick={() => setShowAddModal(true)}
-          >
-            + Staff
-          </button>
+      {/* Login codes expire, so they come first */}
+      <OtpRequestsSection />
+
+      {(!!counts.requests || !!counts.leaves) && (
+        <div className="ap-attention">
+          {!!counts.requests && (
+            <button type="button" onClick={() => onNavigate("requests")}>
+              <b>{counts.requests}</b><span>miss punch request{counts.requests === 1 ? "" : "s"} waiting</span><em>Review</em>
+            </button>
+          )}
+          {!!counts.leaves && (
+            <button type="button" onClick={() => onNavigate("leaves")}>
+              <b>{counts.leaves}</b><span>leave request{counts.leaves === 1 ? "" : "s"} waiting</span><em>Review</em>
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="ap-toolbar">
+        <div className="ap-date">
+          <button type="button" onClick={() => shiftDate(-1)} aria-label="Previous day"><Icon name="left" size={18} /></button>
+          <input type="date" value={selectedDate} max={today} onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }} aria-label="Attendance date" />
+          <button type="button" onClick={() => shiftDate(1)} disabled={isToday} aria-label="Next day"><Icon name="right" size={18} /></button>
+        </div>
+        {!isToday && <button type="button" className="secondary" onClick={() => setSelectedDate(today)}>Today</button>}
+        <div className="ap-toolbar-actions">
+          <button type="button" className="btn-action btn-present" disabled={!!actionInProgress} onClick={() => confirmMarkAll("present")}>Mark all present</button>
+          <button type="button" className="btn-action btn-uh" disabled={!!actionInProgress} onClick={() => confirmMarkAll("unpaid_holiday")}>Mark all unpaid holiday</button>
+          <button type="button" className="primary" onClick={() => setShowAddModal(true)}>+ Add staff</button>
         </div>
       </div>
 
       {error && (
-        <div className="attendance-error" role="alert">
+        <div className="ap-error" role="alert">
           <span>{error}</span>
           <button type="button" onClick={() => fetchData()}>Try again</button>
         </div>
       )}
 
       {data?.isHoliday && (
-        <div className="tip" style={{ marginBottom: 18 }}>
-          <span>&#9888;</span>
-          <p>
-            <b>{data.holidayName || "Holiday"} &middot; {data.holidayType === "paid_holiday" ? "Paid" : "Unpaid"}</b><br />
-            {allEmps.filter((e) => e.status === "paid_holiday").length} paid, {uh} unpaid. Manage it from the Holidays tab.
-          </p>
+        <div className="ap-notice">
+          <b>{data.holidayName || "Holiday"} &middot; {data.holidayType === "paid_holiday" ? "Paid" : "Unpaid"}</b>
+          <span>{countOf("paid_holiday")} paid, {countOf("unpaid_holiday")} unpaid. Manage it from the Holidays tab.</span>
         </div>
       )}
 
-      {/* Attendance summary */}
-      <section className="dash-summary" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: 16, marginBottom: 20 }}>
-        {/* Hero — Attendance Rate Ring */}
-        <div style={{ background: "#fff", border: "1px solid #e7e9ee", borderRadius: 18, padding: "20px 28px", display: "flex", alignItems: "center", gap: 20, boxShadow: "0 5px 24px rgba(25,28,39,.04)" }}>
-          <svg width={96} height={96} viewBox="0 0 96 96">
-            <circle cx={48} cy={48} r={40} fill="none" stroke="#f0f1f3" strokeWidth={8} />
-            <circle
-              cx={48} cy={48} r={40} fill="none"
-              stroke={attendancePct >= 75 ? "#6d45e5" : attendancePct >= 50 ? "#a86400" : "#c73333"}
-              strokeWidth={8}
-              strokeLinecap="round"
-              strokeDasharray={2 * Math.PI * 40}
-              strokeDashoffset={2 * Math.PI * 40 * (1 - attendancePct / 100)}
-              transform="rotate(-90 48 48)"
-              style={{ transition: "stroke-dashoffset 0.6s ease" }}
-            />
-            <text x={48} y={44} textAnchor="middle" fontSize={22} fontWeight={800} fill="#172033">{attendancePct}%</text>
-            <text x={48} y={60} textAnchor="middle" fontSize={9} fill="#667085" fontWeight={600}>ATTENDANCE</text>
-          </svg>
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: "#172033" }}>Attendance Rate</div>
-            <div style={{ fontSize: 14, color: "#667085", marginTop: 2 }}>{checkedIn} of {summary.total} staff checked in</div>
-            <div style={{ fontSize: 13, color: "#8990a0", marginTop: 4 }}>{selectedDate === today ? "Live \u00B7 Today" : selectedDate}</div>
+      {/* Attendance summary; each status filters the table */}
+      <section className="ap-summary" aria-label="Attendance summary">
+        <div className="ap-rate">
+          <small>{isToday ? "Attendance today" : "Attendance"}</small>
+          <strong>{data ? `${attendancePct}%` : "\u2014"}</strong>
+          <span>{checkedIn} of {summary.total} staff checked in</span>
+          <div className="ap-rate-bar" aria-hidden="true">
+            {tiles.filter((t) => t.value > 0).map((t) => <i key={t.filter} className={`tone-${t.tone}`} style={{ flexGrow: t.value }} />)}
           </div>
         </div>
-
-        {/* Status breakdown cards */}
-        <div className="dash-breakdown" style={{ display: "grid", gridTemplateColumns: `repeat(${onLeave > 0 ? 6 : 5}, 1fr)`, gap: 10 }}>
-          {[
-            { label: "On Time", value: onTime, bg: "#e8f7ef", color: "#168052", icon: "\u2713", filter: "present" },
-            { label: "Late", value: late, bg: "#fff4dc", color: "#a86400", icon: "\u23F0", filter: "late" },
-            { label: "Absent", value: absent, bg: "#ffeded", color: "#c73333", icon: "\u2717", filter: "absent" },
-            // Only shown when someone is on approved leave that day
-            ...(onLeave > 0 ? [{ label: "On Leave", value: onLeave, bg: "#eff6ff", color: "#2563eb", icon: "L", filter: "on_leave" }] : []),
-            { label: "Not Marked", value: notMarked, bg: "#f3f4f8", color: "#667085", icon: "\u2014", filter: "not_marked" },
-            { label: "Unpaid Hol.", value: uh, bg: "#fff4dc", color: "#a86400", icon: "UH", filter: "unpaid_holiday" },
-          ].map((c) => {
-            const isActive = statusFilter === c.filter;
-            return (
-              <div
-                key={c.label}
-                onClick={() => {
-                  setStatusFilter(isActive ? "all" : c.filter);
-                  // Scroll to the table
-                  setTimeout(() => document.querySelector(".table-card")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-                }}
-                style={{
-                  background: isActive ? c.bg : "#fff",
-                  border: `2px solid ${isActive ? c.color : "#e7e9ee"}`,
-                  borderRadius: 14,
-                  padding: "16px 12px",
-                  textAlign: "center",
-                  boxShadow: "0 5px 24px rgba(25,28,39,.04)",
-                  cursor: "pointer",
-                  transition: "all .2s ease",
-                }}
-              >
-                <div style={{ width: 32, height: 32, borderRadius: 10, background: isActive ? "#fff" : c.bg, color: c.color, display: "inline-grid", placeItems: "center", fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{c.icon}</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: "#172033" }}>{c.value}</div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: c.color, textTransform: "uppercase", letterSpacing: ".04em", marginTop: 2 }}>{c.label}</div>
-                <div style={{ fontSize: 12, color: "#8990a0", marginTop: 2 }}>of {summary.total}</div>
-              </div>
-            );
-          })}
+        <div className="ap-tiles">
+          {tiles.map((t) => (
+            <button
+              key={t.filter}
+              type="button"
+              className={`tone-${t.tone}`}
+              aria-pressed={statusFilter === t.filter}
+              onClick={() => setStatusFilter(statusFilter === t.filter ? "all" : t.filter)}
+            >
+              <strong>{data ? t.value : "\u2014"}</strong>
+              <span>{t.label}</span>
+            </button>
+          ))}
         </div>
       </section>
 
-      <OtpRequestsSection />
-
       {/* Daily attendance table */}
-      <section className="table-card" style={{ marginTop: 22 }}>
+      <section className="table-card">
         <div className="table-tools">
           <div>
-            <h2>Daily Attendance</h2>
-            <p>{selectedDate === today ? "Live records" : selectedDate} &middot; {data?.employees.length || 0} employees</p>
+            <h2>Daily attendance</h2>
+            <p>{isToday ? "Live, updates every 10 seconds" : selectedDate} &middot; showing {visibleEmployees.length} of {allEmps.length}</p>
           </div>
           <div className="attendance-filters">
             <input
@@ -622,138 +633,61 @@ export default function DashboardTab() {
               <option value="late">Late</option>
               <option value="absent">Absent</option>
               <option value="on_leave">On leave</option>
+              <option value="paid_holiday">Paid holiday</option>
               <option value="unpaid_holiday">Unpaid holiday</option>
               <option value="not_marked">Not marked</option>
             </select>
           </div>
         </div>
         <div className="table-wrap">
-          <table className="admin-table">
+          <table className="ap-daily">
             <thead>
-              <tr>
-                <th>Employee</th>
-                <th>Photo In</th>
-                <th>Photo Out</th>
-                <th>Punch In</th>
-                <th>Punch Out</th>
-                <th>Duration</th>
-                <th>Location</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
+              <tr><th>Employee</th><th>Punch in</th><th>Punch out</th><th>Duration</th><th>Status</th><th>Mark as</th></tr>
             </thead>
             <tbody>
               {loading && !data ? (
-                <tr><td colSpan={9} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>Loading...</td></tr>
+                <tr><td colSpan={6} className="ap-empty">Loading...</td></tr>
               ) : visibleEmployees.map((emp) => {
                 const initials = emp.name.split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
                 const color = ["#7c3aed", "#2563eb", "#059669", "#db2777", "#ea580c"][emp.id.charCodeAt(emp.id.length - 1) % 5];
-                const isAdminMarked = emp.source === "admin";
                 const isFlex = emp.flexibleHours && emp.sessions && emp.sessions.length > 0;
-
                 return (
                   <tr key={emp.id}>
-                    <td data-label="Employee" className="employee-cell cell-flex">
-                      <span className="person" style={{ background: color }}>{initials}</span>
-                      <span>
-                        <b>{emp.name}</b>
-                        <small>{emp.id}</small>
-                        {emp.flexibleHours && <small style={{ display: "block", color: "#7c3aed", fontSize: 12, fontWeight: 600 }}>Flex</small>}
-                      </span>
+                    <td className="ap-person">
+                      <div className="cell-flex">
+                        <span className="person" style={{ background: color }}>{initials}</span>
+                        <span><b>{emp.name}</b><small>{emp.id}{emp.flexibleHours && " \u00B7 Flex"}</small></span>
+                      </div>
                     </td>
-                    <td data-label="Photo In">
-                      {emp.punchIn && isRealPhoto(emp.punchIn.photoKey) ? (
-                        <img
-                          className="table-thumb"
-                          src={`/api/attendance/photo?key=${encodeURIComponent(emp.punchIn.photoKey)}`}
-                          alt="In"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setViewPhoto(`/api/attendance/photo?key=${encodeURIComponent(emp.punchIn!.photoKey)}`)}
-                          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.currentTarget.click(); }}
-                        />
-                      ) : (
-                        <span style={{ color: "#c9cbd4" }}>{"\u2014"}</span>
-                      )}
-                    </td>
-                    <td data-label="Photo Out">
-                      {emp.punchOut && isRealPhoto(emp.punchOut.photoKey) ? (
-                        <img
-                          className="table-thumb"
-                          src={`/api/attendance/photo?key=${encodeURIComponent(emp.punchOut.photoKey)}`}
-                          alt="Out"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setViewPhoto(`/api/attendance/photo?key=${encodeURIComponent(emp.punchOut!.photoKey)}`)}
-                          onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") event.currentTarget.click(); }}
-                        />
-                      ) : (
-                        <span style={{ color: "#c9cbd4" }}>{"\u2014"}</span>
-                      )}
-                    </td>
-                    <td data-label="Punch In">{emp.punchIn ? formatTime(emp.punchIn.time) : "\u2014"}</td>
-                    <td data-label="Punch Out">{emp.punchOut ? formatTime(emp.punchOut.time) : (isFlex && emp.sessions.some(s => !s.outTime) ? <span style={{ color: "#2563eb", fontWeight: 600 }}>ongoing</span> : "\u2014")}</td>
-                    <td data-label="Duration" style={{ fontWeight: 600, color: emp.durationMinutes !== null ? "#6d45e5" : undefined }}>
-                      {formatDuration(emp.durationMinutes)}
-                      {isFlex && emp.sessions.length > 1 && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
-                          {emp.sessions.map((s, i) => (
-                            <div key={i} style={{ fontSize: 11, color: "#667085", lineHeight: 1.3, whiteSpace: "nowrap" }}>
-                              <span style={{ color: "#7c3aed", fontWeight: 700 }}>#{i + 1}</span>{" "}
-                              {formatTime(s.inTime)}{"\u2192"}{s.outTime ? formatTime(s.outTime) : <span style={{ color: "#2563eb" }}>now</span>}
-                              {s.durationMinutes !== null && <span style={{ color: "#6d45e5", fontWeight: 600 }}> ({formatDuration(s.durationMinutes)})</span>}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td data-label="Location" style={{ fontSize: 14, maxWidth: 180 }}>
-                      {emp.punchIn?.office || emp.punchOut?.office ? (
-                        // Punch-in and punch-out places, each with a map link (field staff can be anywhere)
-                        [["In", emp.punchIn], ["Out", emp.punchOut]].map(([tag, p]) => {
-                          const punch = p as typeof emp.punchIn;
-                          if (!punch?.office) return null;
-                          return (
-                            <div key={tag as string} style={{ marginBottom: 4 }}>
-                              <div>
-                                {emp.punchOut?.office && <span style={{ color: "#667085", fontSize: 12, fontWeight: 600 }}>{tag as string}: </span>}
-                                {punch.office}
-                              </div>
-                              {punch.latitude && punch.longitude && (
-                                <a
-                                  href={`https://www.google.com/maps?q=${punch.latitude},${punch.longitude}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{ fontSize: 12, color: "#2563eb", textDecoration: "none" }}
-                                  onClick={(e) => e.stopPropagation()}
-                                  title={`${punch.latitude}, ${punch.longitude}`}
-                                >
-                                  View on Map
-                                </a>
-                              )}
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <span style={{ color: "#c9cbd4" }}>{"\u2014"}</span>
-                      )}
+                    <td data-label="Punch in">{renderPunch("punch in", emp.punchIn)}</td>
+                    <td data-label="Punch out">{renderPunch("punch out", emp.punchOut, isFlex && emp.sessions.some((s) => !s.outTime))}</td>
+                    <td data-label="Duration">
+                      <div>
+                        <b>{formatDuration(emp.durationMinutes)}</b>
+                        {isFlex && emp.sessions.length > 1 && emp.sessions.map((s, i) => (
+                          <small key={i} className="ap-session">
+                            {i + 1}. {formatTime(s.inTime)} {"\u2013"} {s.outTime ? formatTime(s.outTime) : "now"}
+                            {s.durationMinutes !== null && ` (${formatDuration(s.durationMinutes)})`}
+                          </small>
+                        ))}
+                      </div>
                     </td>
                     <td data-label="Status">
-                      {statusBadge(emp.status)}
-                      {emp.status === "absent" && emp.punchIn && !emp.punchOut && (
-                        <small style={{ display: "block", color: "#be185d", fontSize: 12, marginTop: 3 }}>Missed punch-out</small>
-                      )}
+                      <div>
+                        {statusBadge(emp.status)}
+                        {emp.status === "absent" && emp.punchIn && !emp.punchOut && <small className="ap-missed">Missed punch-out</small>}
+                      </div>
                     </td>
-                    <td data-label="Actions">
-                      <div className="review-actions" style={{ gap: 4 }}>
-                        <button className="btn-action btn-present" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "present")} title="Mark Present">P</button>
-                        <button className="btn-action btn-absent" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "absent")} title="Mark Absent">A</button>
-                        <button className="btn-action btn-uh" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "unpaid_holiday")} title="Unpaid Holiday">UH</button>
-                        {isAdminMarked && (
-                          <button className="btn-action btn-undo" disabled={!!actionInProgress} onClick={() => confirmUndoMark(emp.id, emp.name)} title="Undo">&#8617;</button>
+                    <td className="ap-mark">
+                      <div className="review-actions">
+                        <button type="button" className="btn-action btn-present" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "present")}>Present</button>
+                        <button type="button" className="btn-action btn-absent" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "absent")}>Absent</button>
+                        <button type="button" className="btn-action btn-uh" disabled={!!actionInProgress} onClick={() => confirmMarkOne(emp.id, emp.name, "unpaid_holiday")} title="Unpaid holiday">UH</button>
+                        {emp.source === "admin" && (
+                          <button type="button" className="btn-action btn-undo" disabled={!!actionInProgress} onClick={() => confirmUndoMark(emp.id, emp.name)}>Undo</button>
                         )}
                         {data?.punchRemovalEnabled && emp.punches?.length > 0 && (
-                          <button className="btn-action" style={{ width: "auto", padding: "0 8px" }} disabled={!!actionInProgress} onClick={() => setPunchesFor(emp.id)} title="View or remove individual punches">Punches</button>
+                          <button type="button" className="btn-action btn-undo" disabled={!!actionInProgress} onClick={() => setPunchesFor(emp.id)} title="View or remove individual punches">Punches</button>
                         )}
                       </div>
                     </td>
@@ -761,7 +695,7 @@ export default function DashboardTab() {
                 );
               })}
               {data && visibleEmployees.length === 0 && (
-                <tr><td colSpan={9} className="attendance-empty">
+                <tr><td colSpan={6} className="ap-empty">
                   {data.employees.length === 0 ? "No employees registered." : "No employees match these filters."}
                 </td></tr>
               )}
@@ -822,14 +756,6 @@ export default function DashboardTab() {
         </div>
       )}
 
-      <AddEmployeeModal
-        open={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onCreated={fetchData}
-        branches={branches}
-        departments={departments}
-      />
-
       {/* Confirmation modal */}
       {confirmAction && (
         <div className="modal-overlay" onClick={() => setConfirmAction(null)}>
@@ -856,55 +782,6 @@ export default function DashboardTab() {
           </div>
         </div>
       )}
-
-      <style jsx>{`
-        .attendance-error {
-          display: flex; align-items: center; justify-content: space-between; gap: 12px;
-          margin: 14px 0; padding: 12px 14px; border: 1px solid #fecaca;
-          border-radius: 12px; background: #fff1f2; color: #b91c1c; font-size: 14px;
-        }
-        .attendance-error button { border: 0; background: transparent; color: #b91c1c; font-weight: 700; cursor: pointer; }
-        .attendance-filters { display: flex; align-items: center; gap: 10px; }
-        .attendance-filters input, .attendance-filters select {
-          min-height: 40px; border: 1px solid #e4e7ec; border-radius: 10px;
-          background: #fff; padding: 0 12px; color: #344054;
-        }
-        .attendance-filters input { width: min(240px, 42vw); }
-        .employee-cell { min-width: 190px; }
-        .attendance-empty { text-align: center; color: #8990a0; padding: 30px !important; }
-        @media (max-width: 900px) {
-          .dash-summary { grid-template-columns: 1fr !important; }
-          .dash-breakdown { grid-template-columns: repeat(3, 1fr) !important; }
-        }
-        @media (max-width: 760px) {
-          .dash-breakdown { grid-template-columns: repeat(2, 1fr) !important; }
-          .date-picker-row { align-items: stretch; flex-direction: column; }
-          .bulk-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-          .bulk-actions .add-emp-btn { grid-column: 1 / -1; }
-          .table-tools { align-items: stretch; flex-direction: column; gap: 14px; }
-          .attendance-filters { display: grid; grid-template-columns: 1fr; }
-          .attendance-filters input { width: 100%; }
-          .table-wrap { overflow: visible; }
-          .admin-table, .admin-table tbody { display: block; width: 100%; }
-          .admin-table thead { display: none; }
-          .admin-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 12px; padding: 14px; border: 1px solid #eaecf0; border-radius: 14px; background: #fff; box-shadow: 0 4px 14px rgba(16, 24, 40, .05); }
-          .admin-table td { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding: 10px 4px; border: 0; text-align: right; }
-          .admin-table td::before { content: attr(data-label); color: #667085; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-          .admin-table .employee-cell, .admin-table td[data-label="Actions"] { grid-column: 1 / -1; }
-          .admin-table .employee-cell { justify-content: flex-start; padding-bottom: 14px; border-bottom: 1px solid #f0f1f3; text-align: left; }
-          .admin-table .employee-cell::before { display: none; }
-          .admin-table td[data-label="Actions"] { justify-content: flex-end; padding-top: 14px; border-top: 1px solid #f0f1f3; }
-          .review-actions { flex-wrap: wrap; justify-content: flex-end; }
-          .attendance-empty { display: block !important; margin: 0 !important; }
-          .attendance-empty::before { display: none; }
-        }
-        @media (max-width: 420px) {
-          .bulk-actions { grid-template-columns: 1fr; }
-          .bulk-actions .add-emp-btn { grid-column: auto; }
-          .admin-table tr { grid-template-columns: 1fr; }
-          .admin-table td, .admin-table .employee-cell, .admin-table td[data-label="Actions"] { grid-column: 1; }
-        }
-      `}</style>
     </>
   );
 }

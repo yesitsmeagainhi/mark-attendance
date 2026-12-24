@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import SegmentedFilter from "./SegmentedFilter";
 
 type Activity = {
   id: string;
@@ -124,28 +125,8 @@ export default function HistoryTab({ onNavigate }: { onNavigate?: (tab: string) 
   return (
     <>
       {/* Filter bar */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16, alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", flex: 1, minWidth: 200 }}>
-          {FILTER_GROUPS.map((fg) => (
-            <button
-              key={fg.value}
-              onClick={() => setActionFilter(fg.value)}
-              style={{
-                padding: "6px 14px",
-                borderRadius: 20,
-                border: actionFilter === fg.value ? "2px solid #7c3aed" : "1px solid #e2e4ea",
-                background: actionFilter === fg.value ? "#f3f0ff" : "#fff",
-                color: actionFilter === fg.value ? "#7c3aed" : "#555",
-                fontWeight: actionFilter === fg.value ? 700 : 500,
-                fontSize: 15,
-                cursor: "pointer",
-                transition: "all .15s",
-              }}
-            >
-              {fg.label}
-            </button>
-          ))}
-        </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 16, alignItems: "center", justifyContent: "space-between" }}>
+        <SegmentedFilter label="Filter activities" options={FILTER_GROUPS} value={actionFilter} onChange={setActionFilter} />
         <form onSubmit={handleSearch} style={{ display: "flex", gap: 6 }}>
           <input
             type="text"

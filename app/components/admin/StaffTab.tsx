@@ -8,6 +8,8 @@ import EmployeeRulesModal from "./EmployeeRulesModal";
 import StaffDetailModal from "./StaffDetailModal";
 import StaffDatewiseModal from "./StaffDatewiseModal";
 import EditEmployeeModal from "./EditEmployeeModal";
+import Icon from "./icons";
+import SegmentedFilter from "./SegmentedFilter";
 
 export default function StaffTab() {
   const [employeeList, setEmployeeList] = useState<EmployeeRow[]>([]);
@@ -23,6 +25,8 @@ export default function StaffTab() {
   const [editEmployee, setEditEmployee] = useState<EmployeeRow | null>(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [deptFilter, setDeptFilter] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
 
   function fetchEmployees() {
@@ -136,6 +140,15 @@ export default function StaffTab() {
     void downloadSimpleXlsx(`employees_${new Date().toISOString().slice(0, 10)}.xlsx`, "Employees", headers, rows);
   }
 
+  const deptNames = [...new Set(employeeList.map((e) => e.department).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const activeCount = employeeList.filter((e) => e.active).length;
+  const visible = employeeList.filter((emp) => {
+    if (statusFilter !== "all" && emp.active !== (statusFilter === "active")) return false;
+    if (deptFilter && emp.department !== deptFilter) return false;
+    const q = search.trim().toLowerCase();
+    return !q || `${emp.name} ${emp.id} ${emp.email} ${emp.mobileNumber || ""} ${emp.companyName || ""}`.toLowerCase().includes(q);
+  });
+
   // Add / edit open as full pages in place of the employee list
   if (showAddModal) {
     return (
@@ -164,38 +177,42 @@ export default function StaffTab() {
     <>
       <section className="table-card">
         <div className="table-tools">
-          <div><h2>Registered employees</h2><p>{employeeList.length} total</p></div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, ID or email"
-              aria-label="Search employees"
-              style={{ minWidth: 180, padding: "9px 10px", border: "1px solid var(--line)", borderRadius: 9, fontSize: 15, outline: "none" }}
-            />
-            <button className="secondary" style={{ width: "auto", fontSize: 15, padding: "6px 14px" }} onClick={exportEmployees} disabled={employeeList.length === 0}>Export</button>
-            <button className="secondary" style={{ width: "auto", fontSize: 15, padding: "6px 14px" }} onClick={() => setShowBulkModal(true)}>Import</button>
-            <button className="primary" style={{ width: "auto", fontSize: 15, padding: "6px 14px" }} onClick={() => setShowAddModal(true)}>+ Add employee</button>
+          <div><h2>Registered employees</h2><p>Showing {visible.length} of {employeeList.length}</p></div>
+          <div className="attendance-filters">
+            <button className="secondary" onClick={exportEmployees} disabled={employeeList.length === 0}>Export</button>
+            <button className="secondary" onClick={() => setShowBulkModal(true)}>Import</button>
+            <button className="primary" onClick={() => setShowAddModal(true)}>+ Add employee</button>
           </div>
+        </div>
+        <div className="ap-filter-row">
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, ID, email or mobile" aria-label="Search employees" />
+          <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} aria-label="Filter by department">
+            <option value="">All departments</option>
+            {deptNames.map((d) => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <SegmentedFilter
+            label="Filter by status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "all", label: "All", count: employeeList.length },
+              { value: "active", label: "Active", count: activeCount },
+              { value: "inactive", label: "Inactive", count: employeeList.length - activeCount },
+            ]}
+          />
         </div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Employee</th><th>Job role</th><th>Department</th><th>Work hours</th><th>Office</th><th>Salary</th><th>Rules</th><th>Status</th><th>Added</th><th>Edit</th><th style={{ width: 48 }}></th></tr></thead>
+            <thead><tr><th>Employee</th><th>Contact</th><th>Role</th><th>Work hours</th><th>Office</th><th>Salary</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
-              {employeeList.filter((emp) => {
-                if (!search.trim()) return true;
-                const q = search.trim().toLowerCase();
-                return `${emp.name} ${emp.id} ${emp.email} ${emp.mobileNumber || ""} ${emp.companyName || ""}`.toLowerCase().includes(q);
-              }).map((emp) => {
+              {visible.map((emp) => {
                 const initials = emp.name.split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
                 const color = ["#7c3aed", "#2563eb", "#059669", "#db2777", "#ea580c"][emp.id.charCodeAt(emp.id.length - 1) % 5];
                 return (
                   <tr key={emp.id}>
-                    <td className="cell-flex"><span className="person" style={{ background: color }}>{initials}</span><span><b>{emp.name}</b>{emp.flexibleHours && <span style={{ fontSize: 12, background: "#ede9fe", color: "#7c3aed", padding: "1px 6px", borderRadius: 6, marginLeft: 6, fontWeight: 600 }}>Flex</span>}<small>{emp.id}</small></span></td>
-                    <td className="cell-flex"><span><b>{emp.email}</b><small>{emp.mobileNumber || "\u2014"}</small></span></td>
-                    <td>{emp.jobRole || "\u2014"}</td>
-                    <td>{emp.department || "\u2014"}{emp.companyName && <small style={{ display: "block", color: "var(--muted)" }}>{emp.companyName}</small>}</td>
+                    <td><div className="cell-flex"><span className="person" style={{ background: color }}>{initials}</span><span><b>{emp.name}</b>{emp.flexibleHours && <span style={{ fontSize: 12, background: "#ede9fe", color: "#7c3aed", padding: "1px 6px", borderRadius: 6, marginLeft: 6, fontWeight: 600 }}>Flex</span>}<small>{emp.id}</small></span></div></td>
+                    <td>{emp.email}<small>{emp.mobileNumber || "\u2014"}</small></td>
+                    <td>{emp.jobRole || "\u2014"}<small>{[emp.department, emp.companyName].filter(Boolean).join(" \u00B7 ")}</small></td>
                     <td>{emp.workStartTime && emp.workEndTime ? `${emp.workStartTime} \u2013 ${emp.workEndTime}` : "\u2014"}</td>
                     <td>{emp.office}</td>
                     <td>
@@ -219,33 +236,26 @@ export default function StaffTab() {
                         </span>
                       )}
                     </td>
+                    <td><span className={`status ${emp.active ? "" : "absent"}`}>&#9679; {emp.active ? "Active" : "Inactive"}</span><small>Added {new Date(emp.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</small></td>
                     <td>
-                      <button className="btn-approve" style={{ fontSize: 14 }} onClick={() => setRulesEmployee({ id: emp.id, name: emp.name })}>Rules</button>
-                    </td>
-                    <td><span className={`status ${emp.active ? "" : "absent"}`}>&#9679; {emp.active ? "Active" : "Inactive"}</span></td>
-                    <td><small>{new Date(emp.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</small></td>
-                    <td>
+                      <div className="review-actions">
+                      <button className="btn-action btn-undo" onClick={() => setRulesEmployee({ id: emp.id, name: emp.name })}>Rules</button>
                       <button
-                        style={{
-                          background: "none", border: "1px solid #e7e9ee", borderRadius: 8,
-                          width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center",
-                          cursor: "pointer", fontSize: 17, color: "#6b7280", transition: "all .15s",
-                        }}
-                        title="Actions"
-                        onMouseEnter={(e) => { e.currentTarget.style.background = "#f3f4f6"; e.currentTarget.style.borderColor = "#c9cbd4"; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = "none"; e.currentTarget.style.borderColor = "#e7e9ee"; }}
+                        className="btn-action btn-undo"
+                        aria-label={`More actions for ${emp.name}`}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect();
                           setMenuEmployee({ emp, x: rect.right, y: rect.bottom + 4 });
                         }}
                       >
-                        &#9998;
+                        <Icon name="more" size={18} />
                       </button>
+                      </div>
                     </td>
                   </tr>
                 );
               })}
-              {employeeList.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>No employees registered yet.</td></tr>}
+              {visible.length === 0 && <tr><td colSpan={8} className="ap-empty">{employeeList.length === 0 ? "No employees registered yet." : "No employees match these filters."}</td></tr>}
             </tbody>
           </table>
         </div>

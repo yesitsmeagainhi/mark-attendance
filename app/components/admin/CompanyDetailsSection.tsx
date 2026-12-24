@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-/** Settings: company name and address printed at the top of payslips. */
-export default function CompanyDetailsSection() {
+/** Settings: company name and address, shown in the admin panel and printed on payslips. */
+export default function CompanyDetailsSection({ onSaved }: { onSaved?: (company: { name: string; address: string }) => void }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [saving, setSaving] = useState(false);
@@ -22,7 +22,8 @@ export default function CompanyDetailsSection() {
     setMessage("");
     try {
       const res = await fetch("/api/admin/company", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, address }) });
-      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      const d = (await res.json().catch(() => ({}))) as { error?: string; name?: string; address?: string };
+      if (res.ok) onSaved?.({ name: d.name ?? name, address: d.address ?? address });
       setMessage(res.ok ? "Saved. Re-publish a month's payslips to update ones already published." : d.error || "Could not save.");
     } catch {
       setMessage("Could not connect to server.");
@@ -34,7 +35,7 @@ export default function CompanyDetailsSection() {
   return (
     <section className="table-card" style={{ marginBottom: 24 }}>
       <div className="table-tools" style={{ paddingBottom: 4 }}>
-        <div><h2>Company details</h2><p>Printed at the top of every payslip.</p></div>
+        <div><h2>Company profile</h2><p>Shown in this panel and printed at the top of every payslip.</p></div>
       </div>
       <form onSubmit={save} className="modal-form" style={{ padding: "0 22px 18px", maxWidth: 560 }}>
         <label>
@@ -47,7 +48,7 @@ export default function CompanyDetailsSection() {
             style={{ padding: "12px 14px", border: "1px solid var(--line)", borderRadius: 10, fontSize: 16, fontFamily: "inherit", resize: "vertical" }} />
         </label>
         {message && <p style={{ fontSize: 14, margin: "0 0 10px", color: message.startsWith("Saved") ? "#168052" : "#c73333" }}>{message}</p>}
-        <button type="submit" className="btn-approve" style={{ fontSize: 14 }} disabled={saving}>{saving ? "Saving..." : "Save company details"}</button>
+        <button type="submit" className="primary" disabled={saving}>{saving ? "Saving..." : "Save company profile"}</button>
       </form>
     </section>
   );
