@@ -9,6 +9,8 @@ import { pendingMissPunchesForDay, withPendingPunches } from "../../../lib/punch
 
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 /** Rejected punches leave no trace in the database, so log why (visible in `pm2 logs`). */
 function logRejected(employeeId: string, punchType: string, reason: string) {
   console.warn(`[punch rejected] ${new Date().toISOString()} ${employeeId} ${punchType}: ${reason}`);
@@ -46,7 +48,17 @@ export async function POST(request: Request) {
     return Response.json({ error: "Not authenticated." }, { status: 401 });
   }
 
-  const form = await request.formData();
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    // The connection dropped part-way through the photo. `retry` tells the phone app to resend.
+    logRejected(identity.employeeId, "?", "upload interrupted");
+    return Response.json(
+      { error: "The photo upload was interrupted, so your punch was not saved. Please try again.", retry: true },
+      { status: 400 },
+    );
+  }
   const photo = form.get("photo");
   const employeeId = identity.employeeId;
   const punchType = form.get("punchType") === "OUT" ? "OUT" : "IN";
@@ -65,6 +77,22 @@ export async function POST(request: Request) {
   }
 
   const db = getDb();
+
+  // The phone app sends the same punchId when it retries. If the first try was
+  // saved but its reply got lost, answer with that punch, not "already punched in".
+  const sentId = form.get("punchId");
+  const punchId = typeof sentId === "string" && UUID_RE.test(sentId) ? sentId.toLowerCase() : null;
+  const alreadySaved = () => {
+    if (!punchId) return null;
+    const saved = db
+      .select({ id: attendance.id, serverTimestamp: attendance.serverTimestamp })
+      .from(attendance)
+      .where(and(eq(attendance.id, punchId), eq(attendance.employeeId, employeeId), eq(attendance.punchType, punchType)))
+      .get();
+    return saved ? Response.json(saved) : null;
+  };
+  const savedBefore = alreadySaved();
+  if (savedBefore) return savedBefore;
 
   const employee = db
     .select({ id: employees.id, flexibleHours: employees.flexibleHours, punchAnywhere: employees.punchAnywhere })
@@ -196,6 +224,10 @@ export async function POST(request: Request) {
   // the check and record two punch-ins in a row.
   const photoBytes = await photo.arrayBuffer();
 
+  // Again after the last await: the first try may have finished meanwhile
+  const savedMeanwhile = alreadySaved();
+  if (savedMeanwhile) return savedMeanwhile;
+
   // Multi-cycle punch state machine
   const today = new Date().toISOString().slice(0, 10);
   const todayPunches = db
@@ -272,7 +304,9 @@ export async function POST(request: Request) {
     // Last punch was IN — allowed
   }
 
-  const id = crypto.randomUUID();
+  // An id already used by a different punch must not clash with it (or its selfie)
+  const idTaken = punchId !== null && !!db.select({ id: attendance.id }).from(attendance).where(eq(attendance.id, punchId)).get();
+  const id = punchId && !idTaken ? punchId : crypto.randomUUID();
   const photoKey = `attendance/${today}/${employeeId}/${id}.jpg`;
 
   putFile(photoKey, photoBytes, { contentType: photo.type });
