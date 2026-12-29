@@ -70,7 +70,7 @@ function timeAgo(ts: string): string {
 }
 
 function Brand() {
-  return <div className="brand"><span className="brandmark">A</span><span>Attendly</span></div>;
+  return <div className="brand"><span className="brandmark">A</span><span>ASM Vikas</span></div>;
 }
 
 export default function DashboardClient({ view, employeeId, displayName, role }: { view: "employee" | "admin"; employeeId: string; displayName: string; role: "employee" | "admin" }) {
@@ -368,7 +368,7 @@ export default function DashboardClient({ view, employeeId, displayName, role }:
         />
       )}
 
-      <footer><span>&copy; 2026 Attendly</span><span>Privacy &middot; Support &middot; System status <i>&#9679; Operational</i></span></footer>
+      <footer><span>&copy; 2026 ASM Vikas</span><span>Privacy &middot; Support &middot; System status <i>&#9679; Operational</i></span></footer>
     </main>
   );
 }

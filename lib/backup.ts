@@ -115,7 +115,7 @@ export async function runFullBackup(trigger: BackupStatus["trigger"]): Promise<B
     const photos = listFiles(UPLOADS_DIR);
     status.photoCount = photos.length;
     const readme = [
-      `Attendly full backup (${label} IST)`,
+      `ASM Vikas full backup (${label} IST)`,
       "",
       "attendance.db        Complete database. To restore: stop the app, replace data/attendance.db with this file, start the app.",
       "attendance-data.xlsx Every table in readable form (password hashes, login tokens and OTP codes omitted).",
@@ -253,7 +253,7 @@ async function sendEmail(
     const html = `
 <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;">
   <div style="background:#6D45E5;padding:16px 24px;border-radius:8px 8px 0 0;">
-    <h2 style="color:#fff;margin:0;">Attendly weekly backup</h2>
+    <h2 style="color:#fff;margin:0;">ASM Vikas weekly backup</h2>
     <p style="color:rgba(255,255,255,0.85);margin:4px 0 0;">${label.replace("_", " ").replace(/-(\d\d)$/, ":$1")} IST</p>
   </div>
   <div style="padding:16px 24px;font-size:14px;line-height:1.6;border:1px solid #eee;border-top:0;">
@@ -267,7 +267,7 @@ async function sendEmail(
     await transporter.sendMail({
       from: SMTP_FROM || SMTP_USER,
       to: emailTo,
-      subject: `Attendly backup - ${label.slice(0, 10)}`,
+      subject: `ASM Vikas backup - ${label.slice(0, 10)}`,
       html,
       attachments: [
         { filename: "attendance-data.xlsx", content: xlsx },

@@ -143,7 +143,7 @@ function LoginInner() {
         <section className="login-shell" style={{ textAlign: "center", padding: "80px 24px" }}>
           <div className="login-brand">
             <span className="brandmark">A</span>
-            <span>Attendly</span>
+            <span>ASM Vikas</span>
           </div>
           <p style={{ color: "#667085", marginTop: 24 }}>Checking session...</p>
         </section>
@@ -156,7 +156,7 @@ function LoginInner() {
       <section className="login-shell">
         <div className="login-brand">
           <span className="brandmark">A</span>
-          <span>Attendly</span>
+          <span>ASM Vikas</span>
         </div>
 
         {mode === "choose" && (

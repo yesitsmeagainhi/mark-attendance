@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Attendly | Employee Attendance",
+  title: "ASM Vikas | Employee Attendance",
   description: "Secure selfie-based employee attendance for every device.",
   other: {
     "codex-preview": "development",

@@ -73,19 +73,19 @@ export default function AdminShell({
         <button type="button" className="ap-company" onClick={() => onTabChange("settings")} title="Open company profile">
           <span className="ap-monogram">{monogram || "A"}</span>
           <span className="ap-company-text">
-            <b>{companyName || (company ? "Add company name" : "Attendly")}</b>
+            <b>{companyName || (company ? "Add company name" : "ASM Vikas")}</b>
             <small>{company?.address.replace(/\s*\n\s*/g, ", ") || "Admin panel"}</small>
           </span>
         </button>
         <AdminSidebarNav activeTab={activeTab} onTabChange={onTabChange} counts={counts} />
-        <div className="ap-sidebar-foot"><span className="ap-foot-mark">A</span>Attendly</div>
+        <div className="ap-sidebar-foot"><span className="ap-foot-mark">A</span>ASM Vikas</div>
       </aside>
 
       <div className="ap-main">
         <header className="ap-topbar">
           <span className="ap-monogram ap-topbar-mark">{monogram || "A"}</span>
           <div className="ap-title">
-            <small>{companyName || "Attendly"}</small>
+            <small>{companyName || "ASM Vikas"}</small>
             <h1>{tab.label}</h1>
             <p>{tab.hint}</p>
           </div>

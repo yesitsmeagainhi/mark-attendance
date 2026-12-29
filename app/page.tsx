@@ -14,7 +14,7 @@ export default async function Home() {
       <section className="login-shell">
         <div className="login-brand">
           <span className="brandmark">A</span>
-          <span>Attendly</span>
+          <span>ASM Vikas</span>
         </div>
         <p className="eyebrow">Secure attendance access</p>
         <h1>Choose your login</h1>
