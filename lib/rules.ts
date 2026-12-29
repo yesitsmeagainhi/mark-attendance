@@ -6,6 +6,8 @@ export type RuleValues = {
   grace_period: number;
   /** Punch-in this many minutes after shift start = half day (0 = off) */
   late_half_day_minutes: number;
+  /** Days per month with a miss-punch request before going over the limit (0 = no limit) */
+  miss_punch_monthly_limit: number;
   lunch_break_enabled: boolean;
   lunch_break_min_hours: number;
   late_to_absent_count: number;
@@ -34,6 +36,7 @@ export type RuleValues = {
 export const DEFAULT_RULES: RuleValues = {
   grace_period: 15,
   late_half_day_minutes: 0,
+  miss_punch_monthly_limit: 2,
   lunch_break_enabled: false,
   lunch_break_min_hours: 4,
   late_to_absent_count: 3,
@@ -64,6 +67,7 @@ function nonNegative(value: string, fallback: number): number {
 // Numeric rules where 0 means "off", "none" or "unlimited"
 const ZERO_OK_NUMBERS = [
   "late_half_day_minutes",
+  "miss_punch_monthly_limit",
   "late_to_absent_count",
   "late_penalty_days",
   "late_fine_amount",

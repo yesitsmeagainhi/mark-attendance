@@ -14,11 +14,23 @@ function formatTo12Hour(timeStr: string): string {
   return `${h12}:${minutesStr} ${ampm}`;
 }
 
+// createdAt is saved in UTC as "YYYY-MM-DD HH:MM:SS"
+function formatSubmittedAt(createdAt: string): string {
+  const submitted = new Date(`${createdAt.replace(" ", "T")}Z`);
+  if (isNaN(submitted.getTime())) return createdAt || "\u2014";
+  return submitted.toLocaleString("en-IN", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: true,
+    timeZone: "Asia/Kolkata",
+  }).replace(/\b(am|pm)\b/, (m) => m.toUpperCase());
+}
+
 export default function RequestsTab({ onReviewed }: { onReviewed?: () => void }) {
   const [requests, setRequests] = useState<MissPunchRow[]>([]);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [error, setError] = useState("");
 
   function fetchRequests() {
     fetch("/api/miss-punch")
@@ -33,16 +45,18 @@ export default function RequestsTab({ onReviewed }: { onReviewed?: () => void })
     return () => clearInterval(id);
   }, []);
 
-  async function handleReview(requestId: string, action: "approved" | "rejected") {
+  async function handleReview(requestId: string, action: "approved" | "rejected" | "remove_half_day", halfDayCut = false) {
     setReviewingId(requestId);
+    setError("");
     try {
       const res = await fetch("/api/miss-punch/review", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, action }),
+        body: JSON.stringify({ requestId, action, halfDayCut }),
       });
       if (res.ok) { fetchRequests(); onReviewed?.(); }
-    } catch { /* ignore */ }
+      else setError(((await res.json().catch(() => ({}))) as { error?: string }).error || "Could not save the decision.");
+    } catch { setError("Could not connect to server."); }
     setReviewingId(null);
   }
 
@@ -85,9 +99,10 @@ export default function RequestsTab({ onReviewed }: { onReviewed?: () => void })
           />
         </div>
       </div>
+      {error && <p className="form-message" role="alert" style={{ margin: "0 20px 14px" }}>{error}</p>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Employee</th><th>Date</th><th>Type</th><th>Time</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Date</th><th>Type</th><th>Time</th><th>Reason</th><th>Submitted on</th><th>This month</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>
             {visible.map((r) => (
               <tr key={r.id}>
@@ -96,18 +111,28 @@ export default function RequestsTab({ onReviewed }: { onReviewed?: () => void })
                 <td>{r.punchType}</td>
                 <td>{formatTo12Hour(r.requestedTime)}</td>
                 <td style={{ maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis" }}>{r.reason}</td>
-                <td><span className={`badge-${r.status}`}>{r.status.charAt(0).toUpperCase() + r.status.slice(1)}</span></td>
+                <td style={{ whiteSpace: "nowrap" }}>{formatSubmittedAt(r.createdAt)}</td>
+                <td style={{ whiteSpace: "nowrap" }} title="Missed days requested in that month, in the order they were sent. IN and OUT for the same date count once.">
+                  {r.monthLimit > 0 ? `${r.monthCount} of ${r.monthLimit}` : r.monthCount}
+                  {r.overLimit && <><br /><span className="badge-rejected">Over limit</span></>}
+                </td>
+                <td><span className={`badge-${r.status}`}>{r.status.charAt(0).toUpperCase() + r.status.slice(1)}</span>{r.halfDayCut && <><br /><small>Half day cut</small></>}</td>
                 <td>
                   {r.status === "pending" ? (
                     <div className="review-actions">
                       <button className="btn-approve" disabled={reviewingId === r.id} onClick={() => handleReview(r.id, "approved")}>Approve</button>
                       <button className="btn-reject" disabled={reviewingId === r.id} onClick={() => handleReview(r.id, "rejected")}>Reject</button>
+                      {r.canCutHalfDay && (
+                        <button className="btn-reject" disabled={reviewingId === r.id} title="Reject and pay this day as a half day" onClick={() => handleReview(r.id, "rejected", true)}>Reject + half day</button>
+                      )}
                     </div>
+                  ) : r.halfDayCut ? (
+                    <button className="btn-action" disabled={reviewingId === r.id} title="Keep the request rejected but remove the half-day cut" onClick={() => handleReview(r.id, "remove_half_day")}>Remove half-day cut</button>
                   ) : "\u2014"}
                 </td>
               </tr>
             ))}
-            {visible.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>{requests.length === 0 ? "No miss punch requests." : "No requests match these filters."}</td></tr>}
+            {visible.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", color: "#8990a0", padding: 30 }}>{requests.length === 0 ? "No miss punch requests." : "No requests match these filters."}</td></tr>}
           </tbody>
         </table>
       </div>

@@ -56,6 +56,14 @@ export type MissPunchRow = {
   reason: string;
   status: string;
   adminNote: string | null;
+  /** Denied, and the day is paid as a half day */
+  halfDayCut: boolean;
+  /** Which missed day of the month this is (IN + OUT on one date count once) */
+  monthCount: number;
+  /** 0 = no limit */
+  monthLimit: number;
+  overLimit: boolean;
+  canCutHalfDay: boolean;
   createdAt: string;
 };
 

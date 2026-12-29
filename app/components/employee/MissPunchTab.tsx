@@ -24,6 +24,7 @@ export type MissPunchPrefill = {
 
 export default function MissPunchTab({ prefill, onSubmitted }: { prefill?: MissPunchPrefill | null; onSubmitted?: () => void } = {}) {
   const [requests, setRequests] = useState<MissPunchRequest[]>([]);
+  const [monthLimit, setMonthLimit] = useState(0);
   const [loading, setLoading] = useState(true);
   // Opened from a missed day in History: start with that day filled in
   const [date, setDate] = useState(prefill?.date ?? "");
@@ -38,7 +39,7 @@ export default function MissPunchTab({ prefill, onSubmitted }: { prefill?: MissP
   function fetchRequests() {
     fetch("/api/miss-punch")
       .then((r) => r.ok ? r.json() : null)
-      .then((d) => { if (d?.requests) setRequests(d.requests); })
+      .then((d) => { if (d?.requests) { setRequests(d.requests); setMonthLimit(d.monthLimit ?? 0); } })
       .catch(() => undefined)
       .finally(() => setLoading(false));
   }
@@ -91,6 +92,12 @@ export default function MissPunchTab({ prefill, onSubmitted }: { prefill?: MissP
 
   const today = new Date().toISOString().slice(0, 10);
 
+  // Monthly limit, for the month of the chosen date (IN + OUT on one date count once)
+  const limitMonth = (date || today).slice(0, 7);
+  const usedDates = new Set(requests.filter((r) => r.date.startsWith(limitMonth)).map((r) => r.date));
+  const nextIsOver = usedDates.size >= monthLimit && !usedDates.has(date);
+  const limitMonthName = new Date(`${limitMonth}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+
   // Helper function to handle single or multiple 24-hour times ("HH:MM" or "HH:MM, HH:MM")
   function formatTo12Hour(timeStr: string): string {
     if (!timeStr) return "—";
@@ -119,6 +126,12 @@ export default function MissPunchTab({ prefill, onSubmitted }: { prefill?: MissP
         {prefill?.continueToPunch && (
           <p style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1e40af", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.5, margin: "0 0 14px" }}>
             Check the time you actually started and add a reason. After you submit, the camera opens so you can <b>punch out</b>.
+          </p>
+        )}
+        {!loading && monthLimit > 0 && (
+          <p style={{ background: nextIsOver ? "#fff4dc" : "#f3f4f8", color: nextIsOver ? "#8a5300" : "#475467", borderRadius: 10, padding: "10px 12px", fontSize: 14, lineHeight: 1.5, margin: "0 0 14px" }}>
+            <b>{limitMonthName}: miss punch requested for {usedDates.size} {usedDates.size === 1 ? "day" : "days"} (limit {monthLimit}).</b>
+            {nextIsOver && " You can still send a request for another day, but the admin may reject it and count that day as a half day."}
           </p>
         )}
         <form onSubmit={handleSubmit}>

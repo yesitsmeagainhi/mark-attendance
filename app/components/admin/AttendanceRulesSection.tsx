@@ -177,6 +177,9 @@ function SalaryFormula({ val, loaded }: { val: (id: string) => string; loaded: b
     ["Absent / short day", "−1 day"],
     ["Half day", `−${days(n("half_day_deduction"))}`],
     ["Late marks", lateLine],
+    ["Miss punches", n("miss_punch_monthly_limit") > 0
+      ? `${days(n("miss_punch_monthly_limit"))} per month; beyond that a denied request can count as a half day`
+      : "No monthly limit"],
     ["Leave", leaveLine],
     ["Unpaid holiday", "−1 day"],
     ["Week-off worked", "+1 day"],

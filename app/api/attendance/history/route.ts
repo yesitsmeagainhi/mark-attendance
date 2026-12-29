@@ -4,6 +4,7 @@ import { attendance, employees, leaveRequests } from "../../../../db/schema";
 import { getAppIdentity } from "../../../authz";
 import { getEffectiveRules } from "../../../../lib/rules";
 import { calculateTotalDuration } from "../../../../lib/time-utils";
+import { halfDayCutDates } from "../../../../lib/miss-punch-limit";
 import { getHolidayCalendar } from "../../../../lib/holidays";
 import { resolveWeekOffs, weekBounds, type DayKind } from "../../../../lib/week-off";
 import { isLateHalfDay, istMinutesOfDay, unpaidLeaveDates } from "../../../../lib/pay-rules";
@@ -167,14 +168,14 @@ export async function GET(request: Request) {
   // Build daily records
   const today = new Date().toISOString().slice(0, 10);
 
-  const { weekOff, extraPay } = resolveWeekOffs(firstDay, lastDay, (date): DayKind => {
+  const { weekOff, extraPay, halfCut } = resolveWeekOffs(firstDay, lastDay, (date): DayKind => {
     if (holidayCal.byDate.has(date)) return "holiday";
     if (leaveDates.has(date)) return "excused";
     const dayData = byDate[date];
     if (dayData?.punchIn && (dayData.punchOut || date === today)) return "worked";
     if (dayData?.isAdminUH) return "excused";
     return "off";
-  }, today);
+  }, today, isFlexible ? undefined : halfDayCutDates([identity.employeeId], range.start, range.end).get(identity.employeeId));
   // Leave days the leave policy doesn't pay for (same as the payslip)
   const unpaidLeave = unpaidLeaveDates(identity.employeeId, firstDay, lastDay, empRules,
     (d) => (d >= firstDay && d <= lastDay ? weekOff.has(d) : undefined));
@@ -198,6 +199,8 @@ export async function GET(request: Request) {
     missedPunchIn?: boolean;
     /** Half day because of coming in late (late_half_day_minutes rule) */
     lateHalfDay?: boolean;
+    /** Half day because a miss punch over the monthly limit was denied */
+    missPunchHalfDay?: boolean;
     /** Approved leave that the leave policy doesn't pay for */
     unpaidLeave?: boolean;
   }> = [];
@@ -232,6 +235,27 @@ export async function GET(request: Request) {
     const dayData = byDate[dateStr];
     // A holiday inside a leave stays a holiday (it doesn't use up leave), as in the salary
     const isLeave = leaveDates.has(dateStr) && !holidayCal.byDate.has(dateStr);
+
+    // Miss punch denied with a half-day cut, same as the salary (punches still shown)
+    if (halfCut.has(dateStr)) {
+      halfDays++;
+      const totalDur = calculateTotalDuration([...(dayData?.allPunches ?? [])].sort((a, b) => a.serverTimestamp.localeCompare(b.serverTimestamp)));
+      result.push({
+        date: dateStr,
+        punchInTime: dayData?.punchIn ?? null,
+        punchOutTime: dayData?.punchOut ?? null,
+        duration: totalDur > 0 ? totalDur : null,
+        status: "Half Day",
+        lateByMinutes: null,
+        missPunchHalfDay: true,
+        office: dayData?.office || null,
+        photoKeyIn: dayData?.photoKeyIn || null,
+        photoKeyOut: dayData?.photoKeyOut || null,
+        ...(dayData?.punchIn && !dayData.punchOut ? { missedPunchOut: true } : {}),
+        ...(!dayData?.punchIn && dayData?.punchOut ? { missedPunchIn: true } : {}),
+      });
+      continue;
+    }
 
     if (weekOff.has(dateStr)) {
       // A punch-in without punch-out can still become the week-off; show it anyway

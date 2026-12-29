@@ -54,6 +54,8 @@ export const missPunchRequests = sqliteTable("miss_punch_requests", {
   reason: text("reason").notNull(),
   status: text("status", { enum: ["pending", "approved", "rejected"] }).notNull().default("pending"),
   adminNote: text("admin_note"),
+  /** Denied over the monthly limit, and the day is paid as a half day */
+  halfDayCut: integer("half_day_cut", { mode: "boolean" }).notNull().default(false),
   createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
   reviewedAt: text("reviewed_at"),
 });

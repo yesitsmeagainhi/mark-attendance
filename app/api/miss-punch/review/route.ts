@@ -3,13 +3,15 @@ import { getDb } from "../../../../db";
 import { missPunchRequests, attendance, employees } from "../../../../db/schema";
 import { requireApiRole } from "../../../authz";
 import { istToUTC } from "../../../../lib/time-utils";
+import { getEffectiveRules } from "../../../../lib/rules";
+import { isOverMissPunchLimit, missPunchMonthCount } from "../../../../lib/miss-punch-limit";
 import { logActivity } from "../../../../lib/activity-logger";
 
 export async function PATCH(request: Request) {
   const auth = await requireApiRole("admin");
   if ("error" in auth) return auth.error;
 
-  let body: { requestId?: string; action?: string; adminNote?: string };
+  let body: { requestId?: string; action?: string; adminNote?: string; halfDayCut?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -18,13 +20,13 @@ export async function PATCH(request: Request) {
 
   const requestId = body.requestId?.trim();
   const action = body.action;
-  const adminNote = body.adminNote?.trim() || null;
+  let adminNote = body.adminNote?.trim() || null;
 
   if (!requestId) {
     return Response.json({ error: "Request ID is required." }, { status: 400 });
   }
-  if (action !== "approved" && action !== "rejected") {
-    return Response.json({ error: "Action must be 'approved' or 'rejected'." }, { status: 400 });
+  if (action !== "approved" && action !== "rejected" && action !== "remove_half_day") {
+    return Response.json({ error: "Action must be 'approved', 'rejected' or 'remove_half_day'." }, { status: 400 });
   }
 
   const db = getDb();
@@ -38,24 +40,68 @@ export async function PATCH(request: Request) {
   if (!existing) {
     return Response.json({ error: "Request not found." }, { status: 404 });
   }
+
+  const emp = db
+    .select({ name: employees.name, office: employees.office, flexibleHours: employees.flexibleHours })
+    .from(employees)
+    .where(eq(employees.id, existing.employeeId))
+    .get();
+  const employeeName = emp?.name || existing.employeeId;
+
+  // Undo a half-day cut; the request itself stays denied
+  if (action === "remove_half_day") {
+    if (!existing.halfDayCut) {
+      return Response.json({ error: "This request has no half-day cut." }, { status: 409 });
+    }
+    db.update(missPunchRequests)
+      .set({ halfDayCut: false, adminNote: "Half-day cut removed" })
+      .where(eq(missPunchRequests.id, requestId))
+      .run();
+    logActivity({
+      actionType: "misspunch_rejected",
+      performedBy: auth.identity.employeeId,
+      performedByName: auth.identity.displayName,
+      targetId: existing.employeeId,
+      targetName: employeeName,
+      description: `Admin removed the half-day cut from ${employeeName}'s denied miss punch for ${existing.date}`,
+      metadata: { date: existing.date, punchType: existing.punchType, requestedTime: existing.requestedTime, action },
+    });
+    return Response.json({ ok: true, status: existing.status });
+  }
+
   if (existing.status !== "pending") {
     return Response.json({ error: "Request has already been reviewed." }, { status: 409 });
+  }
+
+  const halfDayCut = action === "rejected" && body.halfDayCut === true;
+  if (halfDayCut) {
+    const limit = getEffectiveRules(existing.employeeId).miss_punch_monthly_limit;
+    if (emp?.flexibleHours || !isOverMissPunchLimit(missPunchMonthCount(existing), limit)) {
+      return Response.json({ error: "A half-day cut is only for requests over the monthly miss punch limit." }, { status: 400 });
+    }
+    // The note is what the employee sees, on the website and in the app
+    adminNote ??= `Over the monthly limit of ${limit}: counted as a half day`;
   }
 
   const now = new Date().toISOString();
 
   db.update(missPunchRequests)
-    .set({ status: action, adminNote, reviewedAt: now })
+    .set({ status: action, adminNote, halfDayCut, reviewedAt: now })
     .where(eq(missPunchRequests.id, requestId))
     .run();
 
   // If approved, insert or update an attendance record for the missed punch
   if (action === "approved") {
-    const emp = db
-      .select({ office: employees.office })
-      .from(employees)
-      .where(eq(employees.id, existing.employeeId))
-      .get();
+    // A new request for a punch denied earlier is now allowed, so that denial's cut goes
+    db.update(missPunchRequests)
+      .set({ halfDayCut: false, adminNote: "Half-day cut removed: a later request was approved" })
+      .where(and(
+        eq(missPunchRequests.employeeId, existing.employeeId),
+        eq(missPunchRequests.date, existing.date),
+        eq(missPunchRequests.punchType, existing.punchType),
+        eq(missPunchRequests.halfDayCut, true),
+      ))
+      .run();
 
     const timestamp = istToUTC(existing.date, existing.requestedTime);
     const punchType = existing.punchType as "IN" | "OUT";
@@ -123,15 +169,14 @@ export async function PATCH(request: Request) {
     }
   }
 
-  const empName = db.select({ name: employees.name }).from(employees).where(eq(employees.id, existing.employeeId)).get();
   logActivity({
     actionType: action === "approved" ? "misspunch_approved" : "misspunch_rejected",
     performedBy: auth.identity.employeeId,
     performedByName: auth.identity.displayName,
     targetId: existing.employeeId,
-    targetName: empName?.name || existing.employeeId,
-    description: `Admin ${action} miss punch request from ${empName?.name || existing.employeeId} for ${existing.date}`,
-    metadata: { date: existing.date, punchType: existing.punchType, requestedTime: existing.requestedTime, action },
+    targetName: employeeName,
+    description: `Admin ${action} miss punch request from ${employeeName} for ${existing.date}${halfDayCut ? " and counted the day as a half day" : ""}`,
+    metadata: { date: existing.date, punchType: existing.punchType, requestedTime: existing.requestedTime, action, halfDayCut },
   });
 
   return Response.json({ ok: true, status: action });

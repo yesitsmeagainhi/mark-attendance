@@ -14,6 +14,10 @@
  *
  * Any further skipped days in the week are ordinary absences.
  *
+ * `cutDates` are days an admin marked as a half day when denying a miss punch.
+ * A past one that isn't a holiday, leave or UH is returned in `halfCut`: it is
+ * paid as a half day, so it is never the week-off nor the extra-pay day.
+ *
  * Callers must classify every day of the full weeks returned by `weekBounds`
  * (including days outside the month) so weeks spanning two months resolve the
  * same way in both months' payroll.
@@ -23,6 +27,7 @@ export type DayKind =
   | "holiday" // company holiday — never a week-off
   | "worked" // has IN + OUT (or IN today, still working)
   | "excused" // approved leave / admin UH
+  | "half-cut" // half day from a denied miss punch (set by resolveWeekOffs)
   | "off"; // didn't work (no punches, incomplete punch, or not reached yet)
 
 function parse(date: string): Date {
@@ -59,15 +64,24 @@ export function resolveWeekOffs(
   to: string,
   kindOf: (date: string) => DayKind,
   today: string,
-): { weekOff: Set<string>; extraPay: Set<string> } {
+  cutDates?: Set<string>,
+): { weekOff: Set<string>; extraPay: Set<string>; halfCut: Set<string> } {
   const weekOff = new Set<string>();
   const extraPay = new Set<string>();
+  const halfCut = new Set<string>();
   const { start, end } = weekBounds(from, to);
 
   for (let monday = start; monday <= end; monday = addDays(monday, 7)) {
     const sunday = addDays(monday, 6);
     const days = eachDate(monday, sunday)
-      .map((date) => ({ date, kind: kindOf(date) }))
+      .map((date) => {
+        const kind = kindOf(date);
+        if (cutDates?.has(date) && date < today && (kind === "worked" || kind === "off")) {
+          halfCut.add(date);
+          return { date, kind: "half-cut" as DayKind };
+        }
+        return { date, kind };
+      })
       .filter((d) => d.kind !== "holiday");
     if (days.length === 0) continue;
 
@@ -86,9 +100,10 @@ export function resolveWeekOffs(
       continue;
     }
 
-    const worked = days.map((d) => d.date);
+    const worked = days.filter((d) => d.kind === "worked").map((d) => d.date);
+    if (worked.length === 0) continue;
     extraPay.add(worked.includes(sunday) ? sunday : worked[worked.length - 1]);
   }
 
-  return { weekOff, extraPay };
+  return { weekOff, extraPay, halfCut };
 }

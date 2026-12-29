@@ -9,6 +9,7 @@ import { getDb } from "../db";
 import { attendance, employees, leaveRequests } from "../db/schema";
 import { getAppliedRulesBatch, getEffectiveRulesBatch } from "./rules";
 import { calculateTotalDuration, calculateBreakDuration } from "./time-utils";
+import { halfDayCutDates } from "./miss-punch-limit";
 import { getHolidayCalendar } from "./holidays";
 import { dayOfWeek, eachDate, resolveWeekOffs, weekBounds, type DayKind } from "./week-off";
 import { computeMonthlySalary, salaryLines, dailyOvertimeMinutes, isLateHalfDay, leaveUsedBeforeMonth, shiftLengthMinutes, splitLeaveDays, weekOffWorkedCredit as weekOffCreditFor, type LeaveType } from "./pay-rules";
@@ -138,6 +139,8 @@ export function buildMonthlyReport(month: string) {
   const appliedRulesByEmp = getAppliedRulesBatch(allEmployees.map((e) => e.id));
   const leaveUsedByEmp = leaveUsedBeforeMonth(allEmployees.map((e) => e.id), firstDay);
 
+  const cutsByEmp = halfDayCutDates(allEmployees.map((e) => e.id), range.start, range.end);
+
   const report = allEmployees.map((emp) => {
     const dayMap = empDayMap.get(emp.id) || new Map<string, DayEntry>();
     const [startH, startM] = emp.workStartTime.split(":").map(Number);
@@ -157,6 +160,7 @@ export function buildMonthlyReport(month: string) {
     let shortDays = 0;
     let halfDays = 0;
     let lateHalfDays = 0;
+    let missPunchHalfDays = 0;
     let missedPunchOutDays = 0;
     let missedPunchInDays = 0;
     let overtimeMinutes = 0;
@@ -175,6 +179,8 @@ export function buildMonthlyReport(month: string) {
       overtimeMinutes?: number;
       /** Half day because of coming in late (late_half_day_minutes rule) */
       lateHalfDay?: boolean;
+      /** Half day because a miss punch over the monthly limit was denied */
+      missPunchHalfDay?: boolean;
       /** Approved leave days: sick / casual / earned */
       leaveType?: LeaveType;
       sessions?: SessionInfo[];
@@ -196,14 +202,14 @@ export function buildMonthlyReport(month: string) {
 
     const isUHEntry = (entry: DayEntry) => entry.source === "admin" && entry.photoKey === "admin/unpaid-holiday";
 
-    const { weekOff, extraPay } = resolveWeekOffs(firstDay, lastDayStr, (date): DayKind => {
+    const { weekOff, extraPay, halfCut } = resolveWeekOffs(firstDay, lastDayStr, (date): DayKind => {
       if (holidayCal.byDate.has(date)) return "holiday";
       if (leaveDates.has(date)) return "excused";
       const entry = dayMap.get(date);
       if (entry && isUHEntry(entry)) return "excused";
       if (entry?.punchIn && (entry.punchOut || date === today)) return "worked";
       return "off";
-    }, today);
+    }, today, emp.flexibleHours ? undefined : cutsByEmp.get(emp.id));
 
     // Leave days in this month (week-offs and holidays don't consume leave)
     const empLeaveDates = new Set(monthDates.filter((d) => leaveDates.has(d) && !holidayCal.byDate.has(d) && !weekOff.has(d)));
@@ -213,6 +219,27 @@ export function buildMonthlyReport(month: string) {
     // Iterate every day of the month
     for (const dateStr of monthDates) {
       if (dateStr > today) break;
+      // Miss punch denied with a half-day cut: half a day whatever was punched (punches still shown)
+      if (halfCut.has(dateStr)) {
+        halfDays++;
+        missPunchHalfDays++;
+        const cutEntry = dayMap.get(dateStr);
+        const cutPunches = [...(cutEntry?.allPunches ?? [])].sort((a, b) => a.serverTimestamp.localeCompare(b.serverTimestamp));
+        const dur = calculateTotalDuration(cutPunches);
+        const brk = calculateBreakDuration(cutPunches);
+        totalWorkedMinutes += dur;
+        dailyDetails.push({
+          date: dateStr,
+          punchIn: cutEntry?.punchIn ?? null,
+          punchOut: cutEntry?.punchOut ?? null,
+          durationMinutes: dur > 0 ? dur : null,
+          breakMinutes: brk > 0 ? brk : null,
+          status: "half-day",
+          missPunchHalfDay: true,
+          sessions: buildSessions(cutPunches),
+        });
+        continue;
+      }
       if (weekOff.has(dateStr)) {
         weeklyOffs++;
         // Never hide punches: a stray punch on the week-off day is still shown
@@ -375,6 +402,7 @@ export function buildMonthlyReport(month: string) {
       absentDays,
       halfDays,
       lateHalfDays,
+      missPunchHalfDays,
       lateDays,
       unpaidHolidayDays,
       unpaidLeaveDays: leaveSplit.unpaid,

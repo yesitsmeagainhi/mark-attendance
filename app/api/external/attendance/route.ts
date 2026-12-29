@@ -2,6 +2,7 @@ import { and, inArray, sql, eq, asc } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { attendance, employees, leaveRequests } from "../../../../db/schema";
 import { getEffectiveRulesBatch } from "../../../../lib/rules";
+import { halfDayCutDates } from "../../../../lib/miss-punch-limit";
 import { getHolidayCalendar } from "../../../../lib/holidays";
 import { resolveWeekOffs, weekBounds, eachDate, type DayKind } from "../../../../lib/week-off";
 import { externalApiKey, sharedEmployeeIds, isValidExternalKey } from "../../../../lib/external-api";
@@ -118,6 +119,7 @@ export async function GET(request: Request) {
 
   const holidayCal = getHolidayCalendar(range.start, range.end);
   const rulesByEmp = getEffectiveRulesBatch(empIds);
+  const cutsByEmp = halfDayCutDates(empIds, range.start, range.end);
 
   const result = emps.map((emp) => {
     const rules = rulesByEmp.get(emp.id)!;
@@ -147,7 +149,7 @@ export async function GET(request: Request) {
       if (hasIn && (hasOut || date === today)) return "worked";
       if (isUH(byDate.get(date))) return "excused";
       return "off";
-    }, today);
+    }, today, emp.flexibleHours ? undefined : cutsByEmp.get(emp.id));
 
     const [sh, sm] = emp.workStartTime.split(":").map(Number);
     const graceUntil = sh * 60 + sm + rules.grace_period;

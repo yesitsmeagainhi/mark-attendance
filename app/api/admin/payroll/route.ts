@@ -4,6 +4,7 @@ import { attendance, employees, leaveRequests } from "../../../../db/schema";
 import { requireApiRole } from "../../../authz";
 import { getEffectiveRulesBatch } from "../../../../lib/rules";
 import { calculateBreakDuration, calculateTotalDuration } from "../../../../lib/time-utils";
+import { halfDayCutDates } from "../../../../lib/miss-punch-limit";
 import { getHolidayCalendar } from "../../../../lib/holidays";
 import { dayOfWeek, eachDate, resolveWeekOffs, weekBounds, type DayKind } from "../../../../lib/week-off";
 import { computeMonthlySalary, dailyOvertimeMinutes, isLateHalfDay, leaveUsedBeforeMonth, shiftLengthMinutes, splitLeaveDays, weekOffWorkedCredit as weekOffCreditFor, type LeaveType } from "../../../../lib/pay-rules";
@@ -112,6 +113,8 @@ export async function GET(request: Request) {
   const rulesByEmp = getEffectiveRulesBatch(allEmployees.map((e) => e.id));
   const leaveUsedByEmp = leaveUsedBeforeMonth(allEmployees.map((e) => e.id), firstDay);
 
+  const cutsByEmp = halfDayCutDates(allEmployees.map((e) => e.id), range.start, range.end);
+
   const payroll = allEmployees.map((emp) => {
     const dayMap = empDayMap.get(emp.id) || new Map<string, DayEntry>();
     const [startH, startM] = emp.workStartTime.split(":").map(Number);
@@ -128,6 +131,7 @@ export async function GET(request: Request) {
     let shortDays = 0;
     let halfDays = 0;
     let lateHalfDays = 0;
+    let missPunchHalfDays = 0;
     let totalMinutesWorked = 0; // for flex/hourly employees
     let overtimeMinutes = 0;
     const shiftMinutes = shiftLengthMinutes(emp.workStartTime, emp.workEndTime);
@@ -149,14 +153,14 @@ export async function GET(request: Request) {
     const isUHEntry = (entry: DayEntry) =>
       !entry.inRecords.some((r) => r.source !== "admin") && entry.photoKey === "admin/unpaid-holiday";
 
-    const { weekOff, extraPay } = resolveWeekOffs(firstDay, lastDayStr, (date): DayKind => {
+    const { weekOff, extraPay, halfCut } = resolveWeekOffs(firstDay, lastDayStr, (date): DayKind => {
       if (holidayCal.byDate.has(date)) return "holiday";
       if (leaveDates.has(date)) return "excused";
       const entry = dayMap.get(date);
       if (entry && isUHEntry(entry)) return "excused";
       if (entry?.punchIn && (entry.punchOut || date === today)) return "worked";
       return "off";
-    }, today);
+    }, today, emp.flexibleHours ? undefined : cutsByEmp.get(emp.id));
 
     // Days this employee was expected to work: whole month minus holidays and their week-offs
     const empWorkingDays = monthDates.filter((d) => !holidayCal.byDate.has(d) && !weekOff.has(d) && !extraPay.has(d)).length;
@@ -166,6 +170,13 @@ export async function GET(request: Request) {
     // Iterate every day of the month
     for (const dateStr of monthDates) {
       if (dateStr > today) break;
+
+      // Miss punch denied with a half-day cut: half a day whatever was punched
+      if (halfCut.has(dateStr)) {
+        halfDays++;
+        missPunchHalfDays++;
+        continue;
+      }
 
       const entry = dayMap.get(dateStr);
 
@@ -291,6 +302,7 @@ export async function GET(request: Request) {
       absentDays,
       halfDays,
       lateHalfDays,
+      missPunchHalfDays,
       lateDays,
       unpaidHolidayDays,
       unpaidLeaveDays: leaveSplit.unpaid,

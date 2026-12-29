@@ -20,6 +20,8 @@ type DayDetail = {
   overtimeMinutes?: number;
   /** Approved leave days: sick / casual / earned */
   leaveType?: string;
+  /** Half day because a miss punch over the monthly limit was denied */
+  missPunchHalfDay?: boolean;
   sessions?: SessionInfo[];
 };
 
@@ -471,6 +473,7 @@ export default function ReportsTab() {
                           fontSize: 12, padding: "4px 10px", borderRadius: 99, fontWeight: 600,
                           background: badge.bg, color: badge.color,
                         }}>{badge.label}{day.leaveType ? ` \u00B7 ${LEAVE_TYPE_LABEL[day.leaveType] ?? day.leaveType}` : ""}</span>
+                        {day.missPunchHalfDay && <small style={{ display: "block", color: "#a86400", marginTop: 3 }}>Miss punch over limit</small>}
                       </td>
                     </tr>
                   );

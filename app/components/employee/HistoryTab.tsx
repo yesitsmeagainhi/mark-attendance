@@ -27,6 +27,8 @@ type HistoryRecord = {
   holidayName?: string;
   missedPunchOut?: boolean;
   missedPunchIn?: boolean;
+  /** Half day because a miss punch over the monthly limit was denied */
+  missPunchHalfDay?: boolean;
 };
 
 type HistoryData = {
@@ -54,6 +56,8 @@ type DayData = {
   holidayName?: string;
   missedPunchOut?: boolean;
   missedPunchIn?: boolean;
+  /** Half day because a miss punch over the monthly limit was denied */
+  missPunchHalfDay?: boolean;
   /** Approved leave that isn't paid under the leave policy */
   unpaidLeave?: boolean;
 };
@@ -247,7 +251,8 @@ export default function HistoryTab({ onRequestMissPunch }: { onRequestMissPunch?
                 return (
                   <div key={cell.date} className={`calendar-day ${cell.status}`}>
                     <div className="day-num">{dayNum}</div>
-                    {(cell.status === "present" || cell.status === "half" || cell.status === "short") && cell.punchIn && renderPunchTimes()}
+                    {(cell.status === "present" || cell.status === "half" || cell.status === "short") && cell.punchIn && !cell.missedPunchOut && renderPunchTimes()}
+                    {cell.missPunchHalfDay && <div className="day-times" title="Miss punch request over the monthly limit was rejected, so this day counts as a half day">Half day</div>}
                     {cell.status === "extra-pay" && cell.punchIn && (
                       <>
                         <div className="day-times">
@@ -264,12 +269,12 @@ export default function HistoryTab({ onRequestMissPunch }: { onRequestMissPunch?
                     )}
                     {cell.status === "week-off" && <div className="day-times">Week Off</div>}
                     {cell.missedPunchOut && cell.punchIn && (
-                      <div className="day-times" style={{ color: "#be185d" }} title="Punched in but no punch-out, so this day is not counted">
+                      <div className="day-times" style={{ color: "#be185d" }} title={cell.missPunchHalfDay ? "Punched in but no punch-out" : "Punched in but no punch-out, so this day is not counted"}>
                         In {formatTimeIST(cell.punchIn)}<br />No punch-out
                       </div>
                     )}
                     {cell.missedPunchIn && cell.punchOut && (
-                      <div className="day-times" style={{ color: "#be185d" }} title="Punched out but no punch-in, so this day is not counted until a miss punch-in is approved">
+                      <div className="day-times" style={{ color: "#be185d" }} title={cell.missPunchHalfDay ? "Punched out but no punch-in" : "Punched out but no punch-in, so this day is not counted until a miss punch-in is approved"}>
                         No punch-in<br />Out {formatTimeIST(cell.punchOut)}
                       </div>
                     )}
@@ -439,6 +444,9 @@ export default function HistoryTab({ onRequestMissPunch }: { onRequestMissPunch?
                       </td>
                       <td>
                         <span className={`grace-badge ${statusClass(r.status)}`}>{r.status}</span>
+                        {r.missPunchHalfDay && (
+                          <small style={{ display: "block", color: "#a86400", fontSize: 13, marginTop: 2 }}>Miss punch over monthly limit</small>
+                        )}
                         {r.missedPunchOut && (
                           <small style={{ display: "block", color: "#be185d", fontSize: 13, marginTop: 2 }}>Missed punch-out</small>
                         )}

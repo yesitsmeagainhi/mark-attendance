@@ -10,6 +10,7 @@ export const RULE_CATEGORIES: { id: string; title: string; hint: string }[] = [
 const UNITS: Record<string, { unit: string; step: number }> = {
   grace_period: { unit: "min", step: 1 },
   late_half_day_minutes: { unit: "min", step: 5 },
+  miss_punch_monthly_limit: { unit: "days", step: 1 },
   lunch_break_min_hours: { unit: "hrs", step: 0.5 },
   minimum_hours_for_half_day: { unit: "hrs", step: 0.5 },
   minimum_hours_for_full_day: { unit: "hrs", step: 0.5 },

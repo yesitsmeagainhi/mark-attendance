@@ -2,6 +2,8 @@ import { eq, desc } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { missPunchRequests, employees } from "../../../db/schema";
 import { getAppIdentity } from "../../authz";
+import { getEffectiveRules, getEffectiveRulesBatch } from "../../../lib/rules";
+import { isOverMissPunchLimit, missPunchMonthCounts } from "../../../lib/miss-punch-limit";
 import { logActivity } from "../../../lib/activity-logger";
 
 export async function GET() {
@@ -18,12 +20,14 @@ export async function GET() {
         id: missPunchRequests.id,
         employeeId: missPunchRequests.employeeId,
         employeeName: employees.name,
+        flexibleHours: employees.flexibleHours,
         date: missPunchRequests.date,
         punchType: missPunchRequests.punchType,
         requestedTime: missPunchRequests.requestedTime,
         reason: missPunchRequests.reason,
         status: missPunchRequests.status,
         adminNote: missPunchRequests.adminNote,
+        halfDayCut: missPunchRequests.halfDayCut,
         createdAt: missPunchRequests.createdAt,
         reviewedAt: missPunchRequests.reviewedAt,
       })
@@ -31,7 +35,17 @@ export async function GET() {
       .innerJoin(employees, eq(missPunchRequests.employeeId, employees.id))
       .orderBy(desc(missPunchRequests.createdAt))
       .all();
-    return Response.json({ requests });
+    const counts = missPunchMonthCounts(requests);
+    const rules = getEffectiveRulesBatch([...new Set(requests.map((r) => r.employeeId))]);
+    return Response.json({
+      requests: requests.map(({ flexibleHours, ...r }) => {
+        const monthCount = counts.get(r.id)!;
+        const monthLimit = rules.get(r.employeeId)!.miss_punch_monthly_limit;
+        const overLimit = isOverMissPunchLimit(monthCount, monthLimit);
+        // Hourly staff are paid by the hour, so there is no half day to cut
+        return { ...r, monthCount, monthLimit, overLimit, canCutHalfDay: overLimit && !flexibleHours };
+      }),
+    });
   }
 
   const requests = db
@@ -44,6 +58,7 @@ export async function GET() {
       reason: missPunchRequests.reason,
       status: missPunchRequests.status,
       adminNote: missPunchRequests.adminNote,
+      halfDayCut: missPunchRequests.halfDayCut,
       createdAt: missPunchRequests.createdAt,
       reviewedAt: missPunchRequests.reviewedAt,
     })
@@ -52,7 +67,7 @@ export async function GET() {
     .orderBy(desc(missPunchRequests.createdAt))
     .all();
 
-  return Response.json({ requests });
+  return Response.json({ requests, monthLimit: getEffectiveRules(identity.employeeId).miss_punch_monthly_limit });
 }
 
 export async function POST(request: Request) {

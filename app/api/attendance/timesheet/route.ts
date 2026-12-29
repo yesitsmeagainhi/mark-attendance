@@ -4,6 +4,7 @@ import { attendance, employees, leaveRequests } from "../../../../db/schema";
 import { getAppIdentity } from "../../../authz";
 import { getEffectiveRules } from "../../../../lib/rules";
 import { calculateTotalDuration } from "../../../../lib/time-utils";
+import { halfDayCutDates } from "../../../../lib/miss-punch-limit";
 import { getHolidayCalendar } from "../../../../lib/holidays";
 import { resolveWeekOffs, weekBounds, type DayKind } from "../../../../lib/week-off";
 import { isLateHalfDay, unpaidLeaveDates } from "../../../../lib/pay-rules";
@@ -130,14 +131,14 @@ export async function GET(request: Request) {
     }
   }
 
-  const { weekOff, extraPay } = resolveWeekOffs(monthStart, monthEnd, (date): DayKind => {
+  const { weekOff, extraPay, halfCut } = resolveWeekOffs(monthStart, monthEnd, (date): DayKind => {
     if (holidayCal.byDate.has(date)) return "holiday";
     if (leaveDates.has(date)) return "excused";
     const dayData = byDate[date];
     if (dayData?.punchIn && (dayData.punchOut || date === today)) return "worked";
     if (dayData?.isAdminUH) return "excused";
     return "off";
-  }, today);
+  }, today, isFlexible ? undefined : halfDayCutDates([identity.employeeId], range.start, range.end).get(identity.employeeId));
 
   // Build session info helper for flex employees
   type SessionInfo = { inTime: string; outTime: string | null; durationMinutes: number | null };
@@ -172,6 +173,8 @@ export async function GET(request: Request) {
     holidayName?: string;
     /** Half day because of coming in late (late_half_day_minutes rule) */
     lateHalfDay?: boolean;
+    /** Half day because a miss punch over the monthly limit was denied */
+    missPunchHalfDay?: boolean;
     /** Approved leave that the leave policy doesn't pay for */
     unpaidLeave?: boolean;
     /** Punched in but never out: the day isn't counted, but the punch-in is shown */
@@ -199,6 +202,25 @@ export async function GET(request: Request) {
 
     if (isFuture) {
       days.push({ date: dateStr, dayOfWeek, status: "future", punchIn: null, punchOut: null, duration: null });
+      continue;
+    }
+
+    // Miss punch denied with a half-day cut, same as the salary (punches still shown)
+    if (halfCut.has(dateStr)) {
+      halfDays++;
+      const cut = byDate[dateStr];
+      const totalDur = calculateTotalDuration([...(cut?.allPunches ?? [])].sort((a, b) => a.serverTimestamp.localeCompare(b.serverTimestamp)));
+      days.push({
+        date: dateStr,
+        dayOfWeek,
+        status: "half",
+        punchIn: cut?.punchIn ?? null,
+        punchOut: cut?.punchOut ?? null,
+        duration: totalDur > 0 ? totalDur : null,
+        missPunchHalfDay: true,
+        ...(cut?.punchIn && !cut.punchOut ? { missedPunchOut: true } : {}),
+        ...(!cut?.punchIn && cut?.punchOut ? { missedPunchIn: true } : {}),
+      });
       continue;
     }
 

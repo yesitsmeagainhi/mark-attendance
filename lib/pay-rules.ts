@@ -212,6 +212,8 @@ export type SalaryInput = {
   halfDays: number;
   /** Of the half days, how many came from the "late by this much = half day" rule */
   lateHalfDays?: number;
+  /** Of the half days, how many came from miss punches denied over the monthly limit */
+  missPunchHalfDays?: number;
   lateDays: number;
   unpaidHolidayDays: number;
   unpaidLeaveDays: number;
@@ -288,8 +290,11 @@ export function salaryLines(i: SalaryInput, b: SalaryBreakdown): SalaryLine[] {
   };
 
   dayLine("Absent days", i.absentDays, "Includes short days and missed punch-outs");
-  const lateHalf = i.lateHalfDays ? ` (${i.lateHalfDays} for coming in ${r.late_half_day_minutes}+ min late)` : "";
-  dayLine("Half days", b.halfDayDeductionDays, i.halfDays > 0 ? `${plural(i.halfDays, "half day")}${lateHalf} × ${r.half_day_deduction} day` : "");
+  const halfReasons = [
+    i.lateHalfDays ? `${i.lateHalfDays} for coming in ${r.late_half_day_minutes}+ min late` : "",
+    i.missPunchHalfDays ? `${i.missPunchHalfDays} for miss punches over the monthly limit` : "",
+  ].filter(Boolean).join(", ");
+  dayLine("Half days", b.halfDayDeductionDays, i.halfDays > 0 ? `${plural(i.halfDays, "half day")}${halfReasons ? ` (${halfReasons})` : ""} × ${r.half_day_deduction} day` : "");
   if (i.lateDays > 0) {
     if (r.late_to_absent_count > 0) {
       const blocks = Math.floor(i.lateDays / r.late_to_absent_count);
