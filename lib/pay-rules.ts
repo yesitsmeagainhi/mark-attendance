@@ -339,6 +339,14 @@ export function salaryLines(i: SalaryInput, b: SalaryBreakdown): SalaryLine[] {
   return lines;
 }
 
+/** Pay for hourly (flexible) staff: hours worked × hourly rate. */
+export function hourlyPay(workedMinutes: number, hourlyRate: number): { netPay: number; lines: SalaryLine[] } {
+  if (hourlyRate <= 0) return { netPay: 0, lines: [] };
+  const netPay = Math.round((workedMinutes / 60) * hourlyRate);
+  const detail = `${hm(workedMinutes)} worked × ${inrRate(hourlyRate)}/hour`;
+  return { netPay, lines: [{ label: "Hourly pay", detail, amount: netPay, kind: "base" }] };
+}
+
 export function computeMonthlySalary(i: SalaryInput): SalaryBreakdown {
   const r = i.rules;
   // Per-day rate = salary ÷ total calendar days in the month (week-offs included).

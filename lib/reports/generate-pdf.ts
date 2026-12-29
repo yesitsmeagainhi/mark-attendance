@@ -1,9 +1,58 @@
-import { leaveTypeLabel, type ReportEmployee } from "./generate-excel";
+import { leaveTypeLabel, netPayDetail, salaryOrRate, type ReportEmployee } from "./generate-excel";
 import { categoryTitle } from "../../app/components/admin/rule-meta";
 
 /** The PDF uses a built-in font that can't draw \u20B9 or arrows; spell them out. */
 function pdfText(s: string): string {
   return s.replace(/\u20B9/g, "Rs ").replace(/\u2192/g, "->").replace(/\u2212/g, "-").replace(/\u2014/g, "-");
+}
+
+/** Last page(s) of the all-employees PDF: how each person's pay was worked out. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildSalaryBreakdownPages(doc: any, employees: ReportEmployee[], month: string, autoTable: any) {
+  const paid = employees.filter((e) => (e.salaryLines ?? []).length > 0);
+  if (paid.length === 0) return;
+  doc.addPage();
+  const M = 12;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.setTextColor(23, 32, 51);
+  const [yr, mn] = month.split("-").map(Number);
+  const monthLabel = new Date(yr, mn - 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  doc.text(`Salary breakdown - all employees, ${monthLabel}`, M, 16);
+  const NAME = { colSpan: 3, styles: { fillColor: [238, 233, 255], textColor: [109, 69, 229], fontStyle: "bold" } };
+  autoTable(doc, {
+    startY: 22,
+    margin: { left: M, right: M },
+    head: [["Item", "How it was worked out", "Amount"]],
+    body: paid.flatMap((e) => [
+      [{ content: pdfText(`${e.name} (${e.id})`), ...NAME }],
+      ...e.salaryLines!.map((l) => [
+        l.label,
+        pdfText(l.detail),
+        l.kind === "info" ? "-" : l.amount < 0 ? `-${fmt(-l.amount)}` : l.kind === "extra" ? `+${fmt(l.amount)}` : fmt(l.amount),
+      ]),
+      ["Net pay", pdfText(netPayDetail(e)), fmt(e.netPay)],
+    ]),
+    rowPageBreak: "avoid",
+    styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2 },
+    headStyles: { fillColor: [249, 250, 251], textColor: [102, 112, 133], fontStyle: "bold" },
+    columnStyles: { 0: { cellWidth: 38, fontStyle: "bold" }, 2: { cellWidth: 30, halign: "right", fontStyle: "bold" } },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    didParseCell: (data: any) => {
+      if (data.section === "head" && data.column.index === 2) data.cell.styles.halign = "right";
+      if (data.section !== "body") return;
+      const row = data.row.raw as unknown[];
+      if (row[0] === "Net pay") {
+        data.cell.styles.fillColor = [232, 247, 239];
+        data.cell.styles.textColor = [22, 128, 82];
+        data.cell.styles.fontStyle = "bold";
+      } else if (data.column.index === 2) {
+        const t = String(data.cell.raw);
+        if (t.startsWith("-") && t !== "-") data.cell.styles.textColor = [199, 51, 51];
+        else if (t.startsWith("+")) data.cell.styles.textColor = [22, 128, 82];
+      }
+    },
+  });
 }
 
 /** Extra page for the single-employee PDF: salary breakdown + every rule applied. */
@@ -29,7 +78,7 @@ function buildSalaryRulesPage(doc: any, emp: ReportEmployee, month: string, auto
           pdfText(l.detail),
           l.kind === "info" ? "-" : l.amount < 0 ? `-${fmt(-l.amount)}` : l.kind === "extra" ? `+${fmt(l.amount)}` : fmt(l.amount),
         ]),
-        ["Net pay", "Monthly salary - deductions + extra pay", fmt(emp.netPay)],
+        ["Net pay", pdfText(netPayDetail(emp)), fmt(emp.netPay)],
       ],
       styles: { font: "helvetica", fontSize: 8.5, cellPadding: 2 },
       headStyles: { fillColor: [249, 250, 251], textColor: [102, 112, 133], fontStyle: "bold" },
@@ -47,7 +96,7 @@ function buildSalaryRulesPage(doc: any, emp: ReportEmployee, month: string, auto
   } else {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.text(emp.isFlexible ? "Hourly (flexible) employee: paid hours worked x hourly rate; day-based salary rules don't apply." : "No monthly salary set for this employee.", M, y + 4);
+    doc.text(emp.isFlexible ? "No hourly rate set for this employee." : "No monthly salary set for this employee.", M, y + 4);
     y += 12;
   }
 
@@ -104,6 +153,7 @@ const statusLabels: Record<string, string> = {
   present: "Present",
   late: "Late",
   absent: "Absent",
+  "no-punch": "No Punch",
   "missed-out": "Missed Out",
   "missed-in": "Missed In",
   "in-progress": "In Progress",
@@ -121,6 +171,7 @@ const statusColors: Record<string, { bg: [number, number, number]; fg: [number, 
   present: { bg: [232, 247, 239], fg: [22, 128, 82] },
   late: { bg: [255, 244, 220], fg: [168, 100, 0] },
   absent: { bg: [255, 237, 237], fg: [199, 51, 51] },
+  "no-punch": { bg: [243, 244, 248], fg: [102, 112, 133] },
   "missed-out": { bg: [252, 231, 243], fg: [190, 24, 93] },
   "missed-in": { bg: [252, 231, 243], fg: [190, 24, 93] },
   "in-progress": { bg: [239, 246, 255], fg: [37, 99, 235] },
@@ -270,7 +321,7 @@ function buildEmployeePage(
 
   // Left: salary items
   const salItems: { label: string; value: string; color?: [number, number, number] }[] = [
-    { label: "Salary", value: fmt(emp.monthlySalary) },
+    { label: emp.isFlexible ? "Hourly Rate" : "Salary", value: salaryOrRate(emp, fmt) },
     { label: "Deduction", value: emp.deduction > 0 ? `-${fmt(emp.deduction)}` : "\u2014", color: emp.deduction > 0 ? [199, 51, 51] : undefined },
     { label: "Late Ded.", value: emp.lateAbsentDays > 0 ? `${emp.lateAbsentDays}d` : "\u2014" },
     { label: "WO Extra Pay", value: emp.weekOffBonus > 0 ? `+${fmt(emp.weekOffBonus)}` : "\u2014", color: emp.weekOffBonus > 0 ? [29, 78, 216] : undefined },
@@ -329,7 +380,7 @@ function buildEmployeePage(
   const bodyData = emp.dailyDetails.map((day) => {
     if (day.breakMinutes) totalBreakMins += day.breakMinutes;
     // Leave, holidays and week-offs aren't absences: show a dash instead of "A"
-    const none = offStatuses.has(day.status) ? "\u2014" : "A";
+    const none = offStatuses.has(day.status) || day.status === "no-punch" ? "\u2014" : "A";
     const label = statusLabels[day.status] || day.status;
     return [
       fmtDate(day.date),
@@ -442,6 +493,7 @@ export async function generateAllEmployeesPDF(
     if (i > 0) doc.addPage();
     buildEmployeePage(doc, employees[i], month, workingDays, autoTable);
   }
+  buildSalaryBreakdownPages(doc, employees, month, autoTable);
 
   doc.save(`attendance-report-${month}.pdf`);
 }

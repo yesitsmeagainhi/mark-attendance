@@ -74,6 +74,7 @@ const statusLabels: Record<string, string> = {
   present: "Present",
   late: "Late",
   absent: "Absent",
+  "no-punch": "No Punch",
   "missed-out": "Missed Punch-Out",
   "missed-in": "Missed Punch-In",
   "in-progress": "In Progress",
@@ -91,6 +92,7 @@ const statusColors: Record<string, { bg: string; fg: string }> = {
   present: { bg: "E8F7EF", fg: "168052" },
   late: { bg: "FFF4DC", fg: "A86400" },
   absent: { bg: "FFEDED", fg: "C73333" },
+  "no-punch": { bg: "F3F4F8", fg: "667085" },
   "missed-out": { bg: "FCE7F3", fg: "BE185D" },
   "missed-in": { bg: "FCE7F3", fg: "BE185D" },
   "in-progress": { bg: "EFF6FF", fg: "2563EB" },
@@ -136,6 +138,19 @@ function fmtDay(dateStr: string): string {
 
 function fmt(n: number): string {
   return `\u20B9${n.toLocaleString("en-IN")}`;
+}
+
+/** Monthly salary, or the hourly rate for hourly staff */
+export function salaryOrRate(emp: ReportEmployee, money: (n: number) => string): string {
+  return emp.isFlexible ? `${money(emp.hourlyRate || 0)}/hour` : money(emp.monthlySalary);
+}
+
+/** How the net pay line of the salary breakdown is worked out */
+export const netPayDetail = (emp: ReportEmployee) =>
+  emp.isFlexible ? "Hours worked \u00D7 hourly rate (day-based salary rules don't apply)" : "Monthly salary \u2212 deductions + extra pay";
+
+function salaryLineAmount(l: SalaryLine): string {
+  return l.kind === "info" ? "\u2014" : l.amount < 0 ? `-${fmt(-l.amount)}` : l.kind === "extra" ? `+${fmt(l.amount)}` : fmt(l.amount);
 }
 
 // --- Styling helpers ---
@@ -197,7 +212,7 @@ function buildEmployeeBlock(
     ["Role", emp.jobRole || "Employee", "Shift", emp.shift, "Work Days", String(workingDays)],
     ["Present", String(emp.presentDays), "Half Day", String(emp.halfDays || 0), "Absent", `${emp.absentDays}${emp.missedPunchOutDays ? ` (${emp.missedPunchOutDays} missed punch-out)` : ""}`],
     ["Late", `${emp.lateDays}${emp.lateAbsentDays > 0 ? ` (=${emp.lateAbsentDays}d ded.)` : ""}`, "Leave", String(emp.leaveDays), "WO Worked", `${emp.weekOffWorkedDays}${emp.weekOffBonus > 0 ? ` (+${fmt(emp.weekOffBonus)})` : ""}`],
-    ["Salary", fmt(emp.monthlySalary), "Deduction", emp.deduction > 0 ? `-${fmt(emp.deduction)}` : "\u2014", "Net Pay", fmt(emp.netPay)],
+    [emp.isFlexible ? "Hourly Rate" : "Salary", salaryOrRate(emp, fmt), "Deduction", emp.deduction > 0 ? `-${fmt(emp.deduction)}` : "\u2014", "Net Pay", fmt(emp.netPay)],
   ];
   // Rule-engine extras only appear when they apply, so default reports keep their layout
   if (emp.overtimePay || emp.lateFine || emp.unpaidLeaveDays) {
@@ -372,18 +387,17 @@ function buildSalaryRulesSheet(sheet: ExcelJS.Worksheet, emp: ReportEmployee, mo
     sheet.addRow(["Salary breakdown"]).font = { bold: true, size: 11, color: { argb: DARK } };
     header(sheet.addRow(["Item", "How it was worked out", "Amount"]));
     for (const l of lines) {
-      const amount = l.kind === "info" ? "\u2014" : l.amount < 0 ? `-${fmt(-l.amount)}` : l.kind === "extra" ? `+${fmt(l.amount)}` : fmt(l.amount);
-      const row = sheet.addRow([l.label, l.detail, amount]);
+      const row = sheet.addRow([l.label, l.detail, salaryLineAmount(l)]);
       row.getCell(2).alignment = { wrapText: true, vertical: "top" };
       row.getCell(3).font = { bold: true, color: { argb: l.amount < 0 ? RED_FG : l.kind === "extra" ? GREEN_FG : DARK } };
       row.eachCell((c) => { c.border = borderAll(); });
     }
-    const net = sheet.addRow(["Net pay", "Monthly salary \u2212 deductions + extra pay", fmt(emp.netPay)]);
+    const net = sheet.addRow(["Net pay", netPayDetail(emp), fmt(emp.netPay)]);
     net.font = { bold: true, color: { argb: GREEN_FG } };
     net.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GREEN_BG } }; c.border = borderAll(); });
     sheet.addRow([]);
   } else {
-    sheet.addRow([emp.isFlexible ? "Hourly (flexible) employee: paid hours worked \u00D7 hourly rate; day-based salary rules don't apply." : "No monthly salary set for this employee."]);
+    sheet.addRow([emp.isFlexible ? "No hourly rate set for this employee." : "No monthly salary set for this employee."]);
     sheet.addRow([]);
   }
 
@@ -550,7 +564,7 @@ export async function generateAllEmployeesExcel(
     row.getCell(7).value = emp.leaveDays;
     row.getCell(8).value = emp.unpaidLeaveDays || 0;
     if (emp.unpaidLeaveDays) row.getCell(8).font = { bold: true, size: 9, color: { argb: RED_FG } };
-    row.getCell(9).value = fmt(emp.monthlySalary);
+    row.getCell(9).value = salaryOrRate(emp, fmt);
     row.getCell(10).value = emp.deduction > 0 ? `-${fmt(emp.deduction)}` : "\u2014";
     if (emp.deduction > 0) row.getCell(10).font = { size: 9, color: { argb: RED_FG } };
     row.getCell(11).value = fmt(emp.netPay);
@@ -588,6 +602,32 @@ export async function generateAllEmployeesExcel(
       left: { style: "thin", color: { argb: "FFE0E2E9" } },
       right: { style: "thin", color: { argb: "FFE0E2E9" } },
     };
+  }
+
+  // ── Salary breakdown: how every employee's pay was worked out ──
+  const paid = employees.filter((e) => (e.salaryLines ?? []).length > 0);
+  if (paid.length > 0) {
+    const bs = workbook.addWorksheet("Salary Breakdown");
+    bs.columns = [{ width: 26 }, { width: 14 }, { width: 20 }, { width: 80 }, { width: 16 }];
+    const bh = bs.addRow(["Employee", "ID", "Item", "How it was worked out", "Amount"]);
+    bh.eachCell((c) => {
+      c.font = { bold: true, size: 9, color: { argb: WHITE } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PURPLE } };
+      c.alignment = { horizontal: "center", vertical: "middle" };
+      c.border = borderAll();
+    });
+    for (const e of paid) {
+      for (const l of e.salaryLines!) {
+        const row = bs.addRow([e.name, e.id, l.label, l.detail, salaryLineAmount(l)]);
+        row.getCell(4).alignment = { wrapText: true, vertical: "top" };
+        row.getCell(5).font = { bold: true, color: { argb: l.amount < 0 ? RED_FG : l.kind === "extra" ? GREEN_FG : DARK } };
+        row.eachCell((c) => { c.border = borderAll(); });
+      }
+      const net = bs.addRow([e.name, e.id, "Net pay", netPayDetail(e), fmt(e.netPay)]);
+      net.font = { bold: true, color: { argb: GREEN_FG } };
+      net.eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GREEN_BG } }; c.border = borderAll(); });
+    }
+    bs.views = [{ state: "frozen", ySplit: 1 }];
   }
 
   // ── Approved leave: every leave day of the month, paid or unpaid ──

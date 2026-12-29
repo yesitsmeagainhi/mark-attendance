@@ -28,6 +28,7 @@ const statusBadge: Record<string, { bg: string; color: string; label: string; sh
   present: { bg: "#e8f7ef", color: "#168052", label: "Present", short: "P" },
   late: { bg: "#fff4dc", color: "#a86400", label: "Late", short: "LC" },
   absent: { bg: "#ffeded", color: "#c73333", label: "Absent", short: "A" },
+  "no-punch": { bg: "#f3f4f8", color: "#667085", label: "No Punch", short: "\u2014" },
   "missed-out": { bg: "#fce7f3", color: "#be185d", label: "Missed Punch-Out", short: "MO" },
   "missed-in": { bg: "#fce7f3", color: "#be185d", label: "Missed Punch-In", short: "MI" },
   "in-progress": { bg: "#eff6ff", color: "#2563eb", label: "In Progress", short: "IN" },

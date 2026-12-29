@@ -12,7 +12,7 @@ import { calculateTotalDuration, calculateBreakDuration } from "./time-utils";
 import { halfDayCutDates } from "./miss-punch-limit";
 import { getHolidayCalendar } from "./holidays";
 import { dayOfWeek, eachDate, resolveWeekOffs, weekBounds, type DayKind } from "./week-off";
-import { computeMonthlySalary, salaryLines, dailyOvertimeMinutes, isLateHalfDay, leaveUsedBeforeMonth, shiftLengthMinutes, splitLeaveDays, weekOffWorkedCredit as weekOffCreditFor, type LeaveType } from "./pay-rules";
+import { computeMonthlySalary, hourlyPay, salaryLines, dailyOvertimeMinutes, isLateHalfDay, leaveUsedBeforeMonth, shiftLengthMinutes, splitLeaveDays, weekOffWorkedCredit as weekOffCreditFor, type LeaveType } from "./pay-rules";
 
 type SessionInfo = { inTime: string; outTime: string | null; durationMinutes: number | null };
 
@@ -413,18 +413,24 @@ export function buildMonthlyReport(month: string) {
     };
     const pay = computeMonthlySalary(salaryInput);
 
+    // Hourly staff are paid for hours worked, so a day without punches isn't an absence
+    const flexPay = hourlyPay(totalWorkedMinutes, emp.hourlyRate);
+    if (emp.flexibleHours) {
+      for (const day of dailyDetails) if (day.status === "absent") day.status = "no-punch";
+    }
+
     return {
       id: emp.id,
       name: emp.name,
       shift: `${emp.workStartTime} - ${emp.workEndTime}`,
       jobRole: emp.jobRole,
       office: emp.office,
-      monthlySalary: emp.monthlySalary,
+      monthlySalary: emp.flexibleHours ? 0 : emp.monthlySalary,
       createdAt: emp.createdAt,
       isFlexible: emp.flexibleHours,
       hourlyRate: emp.hourlyRate,
       presentDays,
-      absentDays,
+      absentDays: emp.flexibleHours ? 0 : absentDays,
       missedPunchOutDays,
       missedPunchInDays,
       halfDays,
@@ -449,11 +455,22 @@ export function buildMonthlyReport(month: string) {
       overtimePay: pay.overtimePay,
       perDayRate: pay.perDayRate,
       // Hourly (flex) staff are paid hours x rate, so day-based pay rules don't apply
-      salaryLines: !emp.flexibleHours && emp.monthlySalary > 0 ? salaryLines(salaryInput, pay) : [],
+      salaryLines: emp.flexibleHours ? flexPay.lines : emp.monthlySalary > 0 ? salaryLines(salaryInput, pay) : [],
       rulesApplied: appliedRulesByEmp.get(emp.id) ?? [],
       deduction: pay.deduction,
       netPay: pay.netPay,
       dailyDetails,
+      // Day-based pay (deductions, overtime, week-off extra) doesn't apply to hourly staff
+      ...(emp.flexibleHours ? {
+        netPay: flexPay.netPay,
+        deduction: 0,
+        perDayRate: 0,
+        weekOffBonus: 0,
+        overtimeMinutes: 0,
+        overtimePay: 0,
+        lateFine: 0,
+        lateAbsentDays: 0,
+      } : {}),
     };
   });
 

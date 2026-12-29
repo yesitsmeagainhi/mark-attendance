@@ -100,7 +100,7 @@ function SalaryAndRules({ emp }: { emp: ReportRow }) {
                 ))}
                 <tr style={{ background: "#e8f7ef" }}>
                   <td style={{ ...cell, fontWeight: 800, color: "#168052" }}>Net pay</td>
-                  <td style={{ ...cell, color: "#168052" }}>Monthly salary &minus; deductions + extra pay</td>
+                  <td style={{ ...cell, color: "#168052" }}>{emp.isFlexible ? <>Hours worked &times; hourly rate (day-based salary rules don&apos;t apply)</> : <>Monthly salary &minus; deductions + extra pay</>}</td>
                   <td style={{ ...cell, textAlign: "right", fontWeight: 800, color: "#168052", fontSize: 16 }}>{inr(emp.netPay)}</td>
                 </tr>
               </tbody>
@@ -110,7 +110,7 @@ function SalaryAndRules({ emp }: { emp: ReportRow }) {
       ) : (
         <p style={{ fontSize: 14, color: "#667085", margin: "0 0 12px" }}>
           {emp.isFlexible
-            ? "Hourly (flexible) employee: paid hours worked \u00D7 hourly rate, so day-based salary rules don't apply."
+            ? "No hourly rate set for this employee, so no pay is calculated."
             : "No monthly salary set for this employee, so no salary is calculated."}
         </p>
       )}
@@ -172,6 +172,7 @@ const statusBadge: Record<string, { bg: string; color: string; label: string }> 
   present: { bg: "#e8f7ef", color: "#168052", label: "Present" },
   late: { bg: "#fff4dc", color: "#a86400", label: "Late" },
   absent: { bg: "#ffeded", color: "#c73333", label: "Absent" },
+  "no-punch": { bg: "#f3f4f8", color: "#667085", label: "No Punch" },
   "missed-out": { bg: "#fce7f3", color: "#be185d", label: "Missed Punch-Out" },
   "missed-in": { bg: "#fce7f3", color: "#be185d", label: "Missed Punch-In" },
   "in-progress": { bg: "#eff6ff", color: "#2563eb", label: "In Progress" },

@@ -81,8 +81,6 @@ export function buildPayslips(month: string): PayslipData[] {
     const hourlyRate = e.hourlyRate || 0;
     if (flex ? hourlyRate <= 0 : e.monthlySalary <= 0) continue;
 
-    // Hourly staff: hours worked × hourly rate (as in Payroll)
-    const flexPay = flex ? Math.round((e.totalWorkedMinutes / 60) * hourlyRate) : 0;
     const lines = flex ? [] : (e.salaryLines ?? []);
     const additions = flex ? 0 : (e.weekOffBonus || 0) + (e.overtimePay || 0);
 
@@ -116,7 +114,7 @@ export function buildPayslips(month: string): PayslipData[] {
         lines,
         deductions: flex ? 0 : e.deduction,
         additions,
-        netPay: flex ? flexPay : e.netPay,
+        netPay: e.netPay,
       },
     });
   }
