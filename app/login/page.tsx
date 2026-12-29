@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
+import BrandLogo from "../components/BrandLogo";
 import { useRouter, useSearchParams } from "next/navigation";
 
 type Mode = "choose" | "admin" | "employee-request" | "employee-verify";
@@ -142,8 +143,7 @@ function LoginInner() {
       <main className="login-page">
         <section className="login-shell" style={{ textAlign: "center", padding: "80px 24px" }}>
           <div className="login-brand">
-            <span className="brandmark">A</span>
-            <span>ASM Vikas</span>
+            <BrandLogo height={64} />
           </div>
           <p style={{ color: "#667085", marginTop: 24 }}>Checking session...</p>
         </section>
@@ -155,8 +155,7 @@ function LoginInner() {
     <main className="login-page">
       <section className="login-shell">
         <div className="login-brand">
-          <span className="brandmark">A</span>
-          <span>ASM Vikas</span>
+          <BrandLogo height={64} />
         </div>
 
         {mode === "choose" && (

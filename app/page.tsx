@@ -1,3 +1,4 @@
+import BrandLogo from "./components/BrandLogo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAppIdentity } from "./authz";
@@ -13,8 +14,7 @@ export default async function Home() {
     <main className="login-page">
       <section className="login-shell">
         <div className="login-brand">
-          <span className="brandmark">A</span>
-          <span>ASM Vikas</span>
+          <BrandLogo height={64} />
         </div>
         <p className="eyebrow">Secure attendance access</p>
         <h1>Choose your login</h1>

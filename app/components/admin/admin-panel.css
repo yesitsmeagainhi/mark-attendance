@@ -7,7 +7,7 @@
 .ap-sidebar{position:sticky;top:0;height:100dvh;display:flex;flex-direction:column;background:var(--side);color:#fff;padding:14px 12px;overflow-y:auto}
 .ap-company{display:flex;align-items:center;gap:11px;width:100%;padding:10px;border:0;border-radius:var(--radius);background:rgba(255,255,255,.06);color:inherit;text-align:left}
 .ap-company:hover{background:rgba(255,255,255,.11)}
-.ap-monogram{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--purple);color:#fff;font-size:15px;font-weight:700}
+.ap-logo{display:grid;place-items:center;flex:none;padding:6px 7px;border-radius:10px;background:#fff}
 .ap-company-text{min-width:0;display:grid;gap:3px}
 .ap-company-text b{font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ap-company-text small{font-size:12px;color:#a9b2c5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -20,7 +20,6 @@
 .admin-shell .ap-sidebar button:focus-visible{outline-color:#fff}
 .ap-count{margin-left:auto;min-width:21px;padding:2px 6px;border-radius:99px;background:#fbbf24;color:#422006;font-size:12px;font-weight:700;line-height:17px;text-align:center}
 .ap-sidebar-foot{display:flex;align-items:center;gap:8px;padding:14px 12px 2px;color:#98a2b8;font-size:13px}
-.ap-foot-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.13);color:#fff;font-size:11px;font-weight:700}
 
 /* Top bar */
 .ap-main{min-width:0}
@@ -120,7 +119,7 @@
   .admin-shell{display:block}
   .ap-sidebar,.ap-link,.ap-user,.ap-signout,.ap-title p{display:none}
   .ap-topbar{min-height:60px;padding:8px 14px}
-  .ap-topbar-mark{display:grid;width:38px;height:38px}
+  .ap-topbar-mark{display:grid;flex:none}
   .ap-title small{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ap-title h1{font-size:17px}
   .ap-content{padding:16px 14px calc(88px + env(safe-area-inset-bottom,0px))}

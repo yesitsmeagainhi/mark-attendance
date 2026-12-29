@@ -7,6 +7,7 @@ import AttendanceTab from "./components/employee/AttendanceTab";
 import FullscreenCameraOverlay from "./components/employee/FullscreenCameraOverlay";
 import PunchResultDialog from "./components/employee/PunchResultDialog";
 import { useAttendanceCamera } from "./hooks/useAttendanceCamera";
+import BrandLogo from "./components/BrandLogo";
 import MissPunchTab, { type MissPunchPrefill } from "./components/employee/MissPunchTab";
 import LeaveTab from "./components/employee/LeaveTab";
 import HistoryTab from "./components/employee/HistoryTab";
@@ -70,7 +71,7 @@ function timeAgo(ts: string): string {
 }
 
 function Brand() {
-  return <div className="brand"><span className="brandmark">A</span><span>ASM Vikas</span></div>;
+  return <div className="brand"><BrandLogo /></div>;
 }
 
 export default function DashboardClient({ view, employeeId, displayName, role }: { view: "employee" | "admin"; employeeId: string; displayName: string; role: "employee" | "admin" }) {

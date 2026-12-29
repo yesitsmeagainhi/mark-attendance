@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import "./admin-panel.css";
+import BrandLogo from "../BrandLogo";
 import Icon from "./icons";
 import { ADMIN_TABS } from "./admin-tabs";
 import { AdminPhoneNav, AdminSidebarNav } from "./AdminTabNavigation";
@@ -65,25 +66,24 @@ export default function AdminShell({
 
   const tab = ADMIN_TABS.find((t) => t.id === activeTab) ?? ADMIN_TABS[0];
   const companyName = company?.name || "";
-  const monogram = companyName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
   return (
     <main className="admin-shell">
       <aside className="ap-sidebar">
         <button type="button" className="ap-company" onClick={() => onTabChange("settings")} title="Open company profile">
-          <span className="ap-monogram">{monogram || "A"}</span>
+          <span className="ap-logo"><BrandLogo height={28} /></span>
           <span className="ap-company-text">
             <b>{companyName || (company ? "Add company name" : "ASM Vikas")}</b>
             <small>{company?.address.replace(/\s*\n\s*/g, ", ") || "Admin panel"}</small>
           </span>
         </button>
         <AdminSidebarNav activeTab={activeTab} onTabChange={onTabChange} counts={counts} />
-        <div className="ap-sidebar-foot"><span className="ap-foot-mark">A</span>ASM Vikas</div>
+        <div className="ap-sidebar-foot">ASM Vikas</div>
       </aside>
 
       <div className="ap-main">
         <header className="ap-topbar">
-          <span className="ap-monogram ap-topbar-mark">{monogram || "A"}</span>
+          <span className="ap-topbar-mark"><BrandLogo height={30} /></span>
           <div className="ap-title">
             <small>{companyName || "ASM Vikas"}</small>
             <h1>{tab.label}</h1>
